@@ -235,7 +235,7 @@ scripts/worktree third-change main
 
 `scripts/worktree BRANCH [BASE]` defaults new branches to the current commit. Worktrees use writable `WORKSPACES` (default `/Volumes/workspace/trees`), otherwise `${XDG_DATA_HOME:-$HOME/.local/share}/standout/worktrees`.
 
-Native Codex sessions require a trusted project and reviewed hooks through `/hooks`. In the Codex application, set **Settings → Worktrees → Worktree root** to your worktree directory; repository hooks cannot choose the application's worktree location. Claude's native `--worktree` uses the repository hook.
+Native Codex sessions require a trusted project and reviewed hooks through `/hooks`. Select the **standout** local environment for a new Codex Desktop worktree to install tools and the Git hook during setup. Sessions with restricted networking or Git metadata access can reuse tools from setup or a matching shared cache. For an existing checkout that needs tools, run `scripts/session-start` from a terminal with network access. Set **Settings → Worktrees → Worktree root** to choose the application's worktree directory. Claude's native `--worktree` uses the repository hook.
 
 Publishing requires authenticated Doppler and GitHub CLI access, Git push permission, and the crates.io token from Doppler's `github/prd` configuration. Preview a patch release before executing it:
 
