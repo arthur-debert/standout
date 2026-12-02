@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "testing-gravity-inversion": {
+      "source": "arthur-debert/skills",
+      "sourceType": "github",
+      "skillPath": "skills/testing-gravity-inversion/SKILL.md",
+      "computedHash": "4a8e7ea3d3cb33c086a52dfbe7109d25ce6aea3ddaf6a4de59c709712abf6d6e"
+    }
+  }
+}
