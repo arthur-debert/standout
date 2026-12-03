@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ -z ${CI:-} && -r /Volumes/code/projects/dotfiles/devdevice/env.sh ]]; then
-  # shellcheck source=/dev/null
-  source /Volumes/code/projects/dotfiles/devdevice/env.sh
-fi
 # shellcheck source=scripts/agent-env
 source "$(dirname "$0")/agent-env"
+
+if [[ -z ${CI:-} && -z ${SCCACHE_SERVER_PORT:-} && -z ${SCCACHE_SERVER_UDS:-} &&
+  -x "$standout_root/.quality-tools/bin/sccache" ]]; then
+  # shellcheck source=scripts/tool-versions.env
+  source "$standout_root/scripts/tool-versions.env"
+  standout_cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
+  standout_runtime_dir="${XDG_RUNTIME_DIR:-$standout_cache_home}/standout"
+  if [[ ! -d $standout_runtime_dir ]]; then
+    (umask 077 && mkdir -p "$standout_runtime_dir")
+  fi
+  standout_cache_dir="${SCCACHE_DIR:-$standout_cache_home/sccache}"
+  export SCCACHE_DIR="${standout_cache_dir%/}-standout-$SCCACHE_VERSION"
+  export SCCACHE_SERVER_UDS="$standout_runtime_dir/sccache-$SCCACHE_VERSION.sock"
+fi
+
 exec sccache "$@"

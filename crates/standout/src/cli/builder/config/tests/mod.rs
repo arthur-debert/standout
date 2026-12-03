@@ -29,7 +29,7 @@ use crate::{ColorPolicy, Representation};
 use clap::Command;
 
 fn color_capable_stderr_target() -> crate::TargetProperties {
-    use crate::{AmbiguousWidth, ColorMode, IconMode, TargetProperties};
+    use crate::{ColorMode, IconMode, TargetProperties};
     TargetProperties {
         width: Some(80),
         stdout_is_terminal: false,
@@ -38,6 +38,6 @@ fn color_capable_stderr_target() -> crate::TargetProperties {
         stderr_color_capability: true,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
+        width_policy: None,
     }
 }

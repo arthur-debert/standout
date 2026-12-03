@@ -1,6 +1,6 @@
 use super::output::{Representation, StyleMode};
 use super::theme::Theme;
-use crate::AmbiguousWidth;
+use crate::WidthCalculator;
 use standout_types::RenderData;
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -22,6 +22,8 @@ pub struct RenderContext<'a> {
 
     pub extras: HashMap<String, String>,
 
+    pub width_policy: WidthCalculator,
+
     pub warnings: Option<crate::warnings::WarningBuffer>,
 }
 
@@ -33,45 +35,33 @@ impl<'a> RenderContext<'a> {
         theme: &'a Theme,
         data: &'a standout_types::RenderData,
     ) -> Self {
-        Self::with_ambiguous_width(
+        Self::with_policy(
             representation,
             style,
             terminal_width,
-            AmbiguousWidth::Narrow,
+            WidthCalculator::default(),
             theme,
             data,
         )
     }
 
-    pub fn with_ambiguous_width(
+    pub fn with_policy(
         representation: Representation,
         style: StyleMode,
         terminal_width: Option<usize>,
-        ambiguous_width: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
         theme: &'a Theme,
         data: &'a standout_types::RenderData,
     ) -> Self {
-        let extras = match ambiguous_width {
-            AmbiguousWidth::Narrow => HashMap::new(),
-            AmbiguousWidth::Wide => {
-                HashMap::from([("standout.ambiguous_width".to_string(), "wide".to_string())])
-            }
-        };
         Self {
             representation,
             style,
             terminal_width,
             theme,
             data,
-            extras,
+            extras: HashMap::new(),
+            width_policy: policy.into(),
             warnings: None,
-        }
-    }
-
-    pub fn ambiguous_width(&self) -> AmbiguousWidth {
-        match self.get_extra("standout.ambiguous_width") {
-            Some("wide") => AmbiguousWidth::Wide,
-            _ => AmbiguousWidth::Narrow,
         }
     }
 

@@ -268,3 +268,37 @@ mod escapes {
             .any(|e| e.kind == UnknownTagKind::UnexpectedClose));
     }
 }
+
+mod escape_sequences {
+    use super::*;
+
+    const LINK: &str = "\u{1b}]8;;https://example.com\u{1b}\\docs\u{1b}]8;;\u{1b}\\";
+
+    #[test]
+    fn brackets_around_a_hyperlink_are_text_and_the_link_is_untouched() {
+        let parser = BBParser::new(test_styles(), TagTransform::Remove);
+        let source = format!("[{LINK}] \\[{LINK}\\] [bold]{LINK}[/bold]");
+        assert_eq!(parser.parse(&source), format!("[{LINK}] [{LINK}] {LINK}"));
+        assert_eq!(
+            StyledText::parse(&source).visible_text(),
+            "[docs] [docs] docs"
+        );
+    }
+
+    #[test]
+    fn a_tag_directly_after_a_string_terminator_is_still_a_tag() {
+        let parser = BBParser::new(test_styles(), TagTransform::Remove);
+        assert_eq!(
+            parser.parse(&format!("{LINK}[bold]x[/bold]")),
+            format!("{LINK}x")
+        );
+    }
+
+    #[test]
+    fn parsing_takes_time_in_proportion_to_the_text() {
+        let source = "[bold]word[/bold] \u{1b}[31mword\u{1b}[0m ".repeat(50_000);
+        let started = std::time::Instant::now();
+        assert_eq!(StyledText::parse(&source).visible_len(), 500_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+    }
+}

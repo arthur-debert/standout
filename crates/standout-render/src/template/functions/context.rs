@@ -21,7 +21,7 @@ pub fn render_with_context<T: Serialize>(
 ) -> Result<String, RenderError> {
     let mut target = TargetProperties::detect();
     target.width = render_context.terminal_width;
-    target.ambiguous_width = render_context.ambiguous_width();
+    target.width_policy = Some(render_context.width_policy.clone());
     let named = template_registry.is_some_and(|registry| registry.get_content(template).is_ok());
     let template_ref = if named {
         TemplateRef::Named(template.to_string())

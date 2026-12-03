@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use serde_json::json;
 use standout_render::{
-    default_template_engine, render_request_split, AmbiguousWidth, ColorMode, ColorPolicy,
-    IconMode, RenderRequest, Representation, TargetProperties, TemplateRef, Theme,
+    default_template_engine, render_request_split, ColorMode, ColorPolicy, IconMode, RenderRequest,
+    Representation, TargetProperties, TemplateRef, Theme,
 };
 
 fn request(format: Representation) -> RenderRequest {
@@ -29,7 +29,7 @@ fn request(format: Representation) -> RenderRequest {
             stderr_color_capability: false,
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::Classic,
-            ambiguous_width: AmbiguousWidth::Narrow,
+            width_policy: None,
         },
         engine: default_template_engine(),
         registry: None,

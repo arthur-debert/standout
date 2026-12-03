@@ -33,13 +33,13 @@ pub fn truncate_to_width(s: &str, max_width: usize) -> String {
 pub fn truncate_to_width_with_policy(
     s: &str,
     max_width: usize,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    let calculator = crate::WidthCalculator::new(policy);
-    if max_width == 0 && calculator.visible_width(s) > 0 {
+    let policy = policy.into();
+    if max_width == 0 && policy.visible_width(s) > 0 {
         return "…".to_string();
     }
-    calculator.truncate_visible(s, max_width, "…", crate::width::VisibleTruncateAt::End)
+    policy.truncate_visible(s, max_width, "…", crate::tabular::TruncateAt::End)
 }
 
 pub fn escape_style_tags(text: Cow<'_, str>) -> Cow<'_, str> {
@@ -188,6 +188,26 @@ mod tests {
     fn test_truncate_to_width_with_truncation() {
         assert_eq!(truncate_to_width("Hello World", 6), "Hello…");
         assert_eq!(truncate_to_width("Hello World", 7), "Hello …");
+    }
+
+    #[test]
+    fn truncation_measures_with_the_policy_it_is_given() {
+        let wide = crate::AmbiguousWidth::Wide;
+        assert_eq!(truncate_to_width_with_policy("≈≈≈≈", 4, wide), "≈…");
+        assert_eq!(truncate_to_width("≈≈≈≈", 4), "≈≈≈≈");
+    }
+
+    #[test]
+    fn a_cut_leaves_brackets_and_backslashes_it_did_not_separate_as_written() {
+        assert_eq!(
+            truncate_to_width("array[0] and more text", 12),
+            "array[0] an…"
+        );
+        assert_eq!(
+            truncate_to_width(r"C:\Users\name\Documents", 12),
+            r"C:\Users\na…"
+        );
+        assert_eq!(truncate_to_width("array[0] and more", 7), r"array\[…");
     }
 
     #[test]

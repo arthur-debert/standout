@@ -14,10 +14,8 @@ impl App {
         template: TemplateRef,
         data: &T,
         mode: Representation,
-        mut target: TargetProperties,
+        target: TargetProperties,
     ) -> Result<String, SetupError> {
-        target.ambiguous_width = self.ambiguous_width;
-
         if mode.is_structured() {
             return self.render_resolved(TemplateRef::Absent, data, mode, None, target);
         }
@@ -70,7 +68,7 @@ impl App {
             theme,
             format: mode,
             color_policy: ColorPolicy::Auto,
-            target,
+            target: self.with_width_policy(target),
             engine: self.template_engine.clone(),
             registry,
             context_registry: Some(self.context_registry.clone()),

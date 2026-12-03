@@ -6,10 +6,6 @@ pub use truncate::{
     truncate_end, truncate_end_with_policy, truncate_middle, truncate_middle_with_policy,
     truncate_start, truncate_start_with_policy,
 };
-pub(crate) use truncate::{
-    truncate_visible_end_with_policy, truncate_visible_middle_with_policy,
-    truncate_visible_start_with_policy,
-};
 pub(crate) use visible_wrap::wrap_visible_indent_with_policy;
 pub use wrap::{wrap, wrap_indent, wrap_indent_with_policy, wrap_with_policy};
 
@@ -19,23 +15,23 @@ pub fn display_width(s: &str) -> usize {
     display_width_with_policy(s, AmbiguousWidth::Narrow)
 }
 
-pub fn display_width_with_policy(s: &str, policy: AmbiguousWidth) -> usize {
-    WidthCalculator::new(policy).display_width(s)
+pub fn display_width_with_policy(s: &str, policy: impl Into<WidthCalculator>) -> usize {
+    policy.into().display_width(s)
 }
 
 pub fn visible_width(s: &str) -> usize {
     visible_width_with_policy(s, AmbiguousWidth::Narrow)
 }
 
-pub fn visible_width_with_policy(s: &str, policy: AmbiguousWidth) -> usize {
-    WidthCalculator::new(policy).visible_width(s)
+pub fn visible_width_with_policy(s: &str, policy: impl Into<WidthCalculator>) -> usize {
+    policy.into().visible_width(s)
 }
 
 pub fn pad_left(s: &str, width: usize) -> String {
     pad_left_with_policy(s, width, AmbiguousWidth::Narrow)
 }
 
-pub fn pad_left_with_policy(s: &str, width: usize, policy: AmbiguousWidth) -> String {
+pub fn pad_left_with_policy(s: &str, width: usize, policy: impl Into<WidthCalculator>) -> String {
     let padding = width.saturating_sub(display_width_with_policy(s, policy));
     format!("{}{}", " ".repeat(padding), s)
 }
@@ -44,7 +40,7 @@ pub fn pad_right(s: &str, width: usize) -> String {
     pad_right_with_policy(s, width, AmbiguousWidth::Narrow)
 }
 
-pub fn pad_right_with_policy(s: &str, width: usize, policy: AmbiguousWidth) -> String {
+pub fn pad_right_with_policy(s: &str, width: usize, policy: impl Into<WidthCalculator>) -> String {
     let padding = width.saturating_sub(display_width_with_policy(s, policy));
     format!("{}{}", s, " ".repeat(padding))
 }
@@ -53,7 +49,7 @@ pub fn pad_center(s: &str, width: usize) -> String {
     pad_center_with_policy(s, width, AmbiguousWidth::Narrow)
 }
 
-pub fn pad_center_with_policy(s: &str, width: usize, policy: AmbiguousWidth) -> String {
+pub fn pad_center_with_policy(s: &str, width: usize, policy: impl Into<WidthCalculator>) -> String {
     let padding = width.saturating_sub(display_width_with_policy(s, policy));
     let left = padding / 2;
     format!("{}{}{}", " ".repeat(left), s, " ".repeat(padding - left))

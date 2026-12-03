@@ -28,6 +28,143 @@ fn build_framework_list_view_app() -> App {
 fn list_command() -> Command {
     Command::new("app").subcommand(Command::new("list"))
 }
+fn timer_glyphs() -> standout::GlyphWidths {
+    standout::GlyphWidths::new([("⏲", 2)]).unwrap()
+}
+#[test]
+#[serial]
+fn glyph_widths_default_to_the_app_and_can_be_replaced_for_one_run() {
+    let app = build_echo_app_with_glyphs("echo-width", timer_glyphs());
+    for (harness, expected) in [
+        (TestHarness::new(), "4"),
+        (TestHarness::new().glyph_widths(Default::default()), "2"),
+        (TestHarness::new(), "4"),
+    ] {
+        harness
+            .run(&app, echo_command(), ["app", "echo", "⏲⏲"])
+            .assert_stdout_eq(expected);
+    }
+}
+#[test]
+#[serial]
+fn an_unset_width_setting_is_the_apps_and_each_override_replaces_only_its_own() {
+    let app = App::builder()
+        .glyph_widths(timer_glyphs())
+        .ambiguous_width(AmbiguousWidth::Wide)
+        .templates(EmbeddedTemplates::new(TEMPLATES, ""))
+        .command_with(
+            "echo",
+            FnHandler::new(|_m: &clap::ArgMatches, _ctx: &_| {
+                Ok(Output::Render(json!({ "msg": "⏲Δ" })))
+            }),
+            |cfg| cfg.template_name("echo-width"),
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    for (harness, expected) in [
+        (TestHarness::new(), "4"),
+        (
+            TestHarness::new().ambiguous_width(AmbiguousWidth::Narrow),
+            "3",
+        ),
+        (TestHarness::new().glyph_widths(Default::default()), "3"),
+        (
+            TestHarness::new()
+                .glyph_widths(Default::default())
+                .ambiguous_width(AmbiguousWidth::Narrow),
+            "2",
+        ),
+    ] {
+        harness
+            .run(&app, echo_command(), ["app", "echo"])
+            .assert_stdout_eq(expected);
+    }
+}
+const WIDTH: &str = "{{ '⏲Δ' | display_width }}";
+#[test]
+#[serial]
+fn explicit_width_settings_reach_help_topics_and_direct_app_rendering() {
+    let app = App::builder()
+        .templates(EmbeddedTemplates::new(
+            &[("standout/help", WIDTH), ("standout/topics-list", WIDTH)],
+            "",
+        ))
+        .help_word(true)
+        .include_framework_templates(false)
+        .build()
+        .unwrap();
+    for args in [
+        vec!["app", "--help"],
+        vec!["app", "help"],
+        vec!["app", "help", "topics"],
+    ] {
+        TestHarness::new()
+            .glyph_widths(timer_glyphs())
+            .ambiguous_width(AmbiguousWidth::Wide)
+            .run(&app, Command::new("app"), args)
+            .assert_stdout_eq("4");
+    }
+    let target = standout::TargetProperties {
+        width_policy: Some(
+            standout::WidthCalculator::new(AmbiguousWidth::Wide).with_glyph_widths(timer_glyphs()),
+        ),
+        ..standout::TargetProperties::detect()
+    };
+    let output = app
+        .render_with(
+            standout::TemplateRef::Inline(WIDTH.to_owned()),
+            &json!({}),
+            Representation::Human,
+            target,
+        )
+        .unwrap();
+    assert_eq!(output, "4");
+}
+#[test]
+#[serial]
+fn a_target_without_a_width_policy_renders_with_the_apps() {
+    let app = App::builder()
+        .glyph_widths(timer_glyphs())
+        .ambiguous_width(AmbiguousWidth::Wide)
+        .templates(EmbeddedTemplates::new(
+            &[("standout/help", WIDTH), ("width", WIDTH)],
+            "",
+        ))
+        .include_framework_templates(false)
+        .build()
+        .unwrap();
+    assert_eq!(app.width_policy().ambiguous_width(), AmbiguousWidth::Wide);
+    let detected = standout::TargetProperties::detect;
+    let chosen = || standout::TargetProperties {
+        width_policy: Some(Default::default()),
+        ..detected()
+    };
+    for template in [
+        standout::TemplateRef::Inline(WIDTH.to_owned()),
+        standout::TemplateRef::Named("width".to_owned()),
+    ] {
+        for (target, expected) in [(detected(), "4"), (chosen(), "2")] {
+            let output = app
+                .render_with(template.clone(), &json!({}), Representation::Human, target)
+                .unwrap();
+            assert_eq!(output, expected);
+        }
+    }
+    for (target, expected) in [(detected(), "4"), (chosen(), "2")] {
+        let run = app.run_with(
+            Command::new("app"),
+            ["app", "--help"],
+            target,
+            standout::InputSources::from_process(),
+        );
+        let output_mode = run.output_mode();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        standout::cli::emit_run_result(&run.into_outcome(), output_mode, &mut stdout, &mut stderr)
+            .unwrap();
+        assert_eq!(String::from_utf8(stdout).unwrap().trim_end(), expected);
+    }
+}
 #[test]
 #[serial]
 fn ambiguous_width_policy_can_be_injected_for_the_same_app_fixture() {

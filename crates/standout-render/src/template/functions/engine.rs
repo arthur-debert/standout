@@ -184,20 +184,20 @@ fn render_auto_with_engine_split_kind(
                     template,
                     &combined_value,
                     render_context.terminal_width,
-                    render_context.ambiguous_width(),
+                    &render_context.width_policy,
                 )?,
             TemplateIdentity::Auto(template) | TemplateIdentity::Inline(template) => engine
                 .render_template_with_render_widths(
                     template,
                     &combined_value,
                     render_context.terminal_width,
-                    render_context.ambiguous_width(),
+                    &render_context.width_policy,
                 )?,
             TemplateIdentity::Named(name) => engine.render_named_with_render_widths(
                 name,
                 &combined_value,
                 render_context.terminal_width,
-                render_context.ambiguous_width(),
+                &render_context.width_policy,
             )?,
         };
 

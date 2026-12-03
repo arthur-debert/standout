@@ -11,17 +11,17 @@ readme = "README.md"
 
 [dependencies]
 # Core rendering (re-exported from standout-render)
-standout-render = { version = "14.0.0", path = "../standout-render", default-features = false }
-standout-pipe = { path = "../standout-pipe", version = "14.0.0" }
-standout-bbparser = { version = "14.0.0", path = "../standout-bbparser" }
-standout-macros = { version = "14.0.0", path = "../standout-macros" }
-standout-dispatch = { version = "14.0.0", path = "../standout-dispatch" }
+standout-render = { version = "15.0.0", path = "../standout-render", default-features = false }
+standout-pipe = { path = "../standout-pipe", version = "15.0.0" }
+standout-bbparser = { version = "15.0.0", path = "../standout-bbparser" }
+standout-macros = { version = "15.0.0", path = "../standout-macros" }
+standout-dispatch = { version = "15.0.0", path = "../standout-dispatch" }
 # Heavier input backends (editor — tempfile/which/shell-words; inquire — ~29 deps)
 # stay opt-in via the input-editor / input-inquire features below. simple-prompts
 # is free (no extra deps) and stays on so basic TextPromptSource works out of
 # the box.
-standout-input = { version = "14.0.0", path = "../standout-input", default-features = false, features = ["simple-prompts"] }
-standout-seeker = { version = "14.0.0", path = "../standout-seeker" }
+standout-input = { version = "15.0.0", path = "../standout-input", default-features = false, features = ["simple-prompts"] }
+standout-seeker = { version = "15.0.0", path = "../standout-seeker" }
 
 # Direct dependencies (also used by standout-render, but needed here for cli module)
 console = "0.16"
@@ -60,6 +60,6 @@ tempfile = "3.24.0"
 serial_test = "3"
 insta = { version = "1.46.1", features = ["yaml", "json"] }
 trybuild = "1"
-serde_yaml = "0.9"
+serde_yaml = { package = "yaml_serde", version = "0.10" }
 csv = "1.3"
 toml = "0.8"

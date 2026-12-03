@@ -47,14 +47,14 @@ pub(super) fn register_table_functions(env: &mut Environment<'static>, widths: R
             }
 
             let spec = builder.build();
-            let policy = tabular_widths.ambiguous_width();
+            let policy = tabular_widths.policy();
             let formatter = match rows {
                 Some(rows) => {
                     let data = measurable_rows(&spec.columns, &rows, "tabular")?;
-                    let resolved = spec.resolve_prepared_widths_from_data(width, &data, policy);
-                    TabularFormatter::from_prepared_resolved(&spec, resolved, width, policy)
+                    let resolved = spec.resolve_prepared_widths_from_data(width, &data, &policy);
+                    TabularFormatter::from_prepared_resolved(&spec, resolved, width, &policy)
                 }
-                None => TabularFormatter::from_prepared_spec(&spec, width, policy),
+                None => TabularFormatter::from_prepared_spec(&spec, width, &policy),
             };
             Ok(Value::from_object(formatter))
         },
@@ -90,12 +90,8 @@ pub(super) fn register_table_functions(env: &mut Environment<'static>, widths: R
 
             let spec = builder.build();
             let columns = spec.columns.clone();
-            let mut table = Table::from_prepared_spec(
-                spec,
-                width,
-                table_widths.ambiguous_width(),
-            )
-            .border(parse_border_style(&border));
+            let mut table = Table::from_prepared_spec(spec, width, &table_widths.policy())
+                .border(parse_border_style(&border));
 
             let mut headers: Option<Vec<String>> = None;
             if let Some(h) = header {
@@ -242,33 +238,28 @@ fn parse_border_style(s: &str) -> BorderStyle {
 }
 
 pub fn formatter_from_type<T: Tabular>(width: usize) -> Value {
-    formatter_from_type_with_ambiguous_width::<T>(width, crate::AmbiguousWidth::Narrow)
+    formatter_from_type_with_policy::<T>(width, crate::AmbiguousWidth::Narrow)
 }
 
-pub fn formatter_from_type_with_ambiguous_width<T: Tabular>(
+pub fn formatter_from_type_with_policy<T: Tabular>(
     width: usize,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> Value {
-    let formatter = TabularFormatter::from_type_with_ambiguous_width::<T>(width, policy);
+    let formatter = TabularFormatter::from_type_with_policy::<T>(width, policy);
     Value::from_object(formatter)
 }
 
 pub fn table_from_type<T: Tabular>(width: usize, border: BorderStyle, use_headers: bool) -> Value {
-    table_from_type_with_ambiguous_width::<T>(
-        width,
-        border,
-        use_headers,
-        crate::AmbiguousWidth::Narrow,
-    )
+    table_from_type_with_policy::<T>(width, border, use_headers, crate::AmbiguousWidth::Narrow)
 }
 
-pub fn table_from_type_with_ambiguous_width<T: Tabular>(
+pub fn table_from_type_with_policy<T: Tabular>(
     width: usize,
     border: BorderStyle,
     use_headers: bool,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> Value {
-    let mut table = Table::from_type_with_ambiguous_width::<T>(width, policy).border(border);
+    let mut table = Table::from_type_with_policy::<T>(width, policy).border(border);
     if use_headers {
         table = table.header_from_columns();
     }

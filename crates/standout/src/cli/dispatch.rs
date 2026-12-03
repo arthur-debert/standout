@@ -206,7 +206,7 @@ impl PendingRender {
             theme: self.theme.clone(),
             format: self.output_mode,
             color_policy: self.color_policy,
-            target: self.target,
+            target: self.target.clone(),
             engine: self.template_engine.clone(),
             registry: self.template_registry.clone(),
             context_registry: Some(self.context_registry.clone()),

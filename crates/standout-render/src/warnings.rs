@@ -172,7 +172,7 @@ mod tests {
             stderr_color_capability: stderr_color,
             color_scheme: crate::ColorMode::Dark,
             icon_mode: crate::IconMode::Classic,
-            ambiguous_width: crate::AmbiguousWidth::Narrow,
+            width_policy: None,
         }
     }
 

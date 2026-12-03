@@ -5,7 +5,7 @@ use standout::cli::FnHandler;
 use standout::cli::{App, CompletedRun, DispatchResult, Output};
 use standout::ColorPolicy;
 use standout::EmbeddedTemplates;
-use standout::{AmbiguousWidth, ColorMode, IconMode, InputSources, TargetProperties, Theme};
+use standout::{ColorMode, IconMode, InputSources, TargetProperties, Theme};
 
 const TEMPLATES: &[(&str, &str)] = &[
     ("list", "[tone]{{ msg }}[/tone]"),
@@ -29,7 +29,7 @@ fn capable_target() -> TargetProperties {
         stderr_color_capability: true,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
+        width_policy: None,
     }
 }
 

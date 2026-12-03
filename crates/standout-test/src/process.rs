@@ -123,6 +123,9 @@ impl TestHarness {
         if self.terminal_width.is_some() {
             rejected.push("terminal_width()/no_terminal_width()");
         }
+        if self.glyph_widths.is_some() {
+            rejected.push("glyph_widths()");
+        }
         if self.ambiguous_width.is_some() {
             rejected.push("ambiguous_width()");
         }

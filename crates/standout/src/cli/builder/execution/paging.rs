@@ -14,8 +14,13 @@ use std::path::PathBuf;
 
 impl App {
     pub(crate) fn process_edge_target(&self) -> TargetProperties {
-        let mut target = TargetProperties::detect();
-        target.ambiguous_width = self.ambiguous_width;
+        self.with_width_policy(TargetProperties::detect())
+    }
+
+    pub(crate) fn with_width_policy(&self, mut target: TargetProperties) -> TargetProperties {
+        target
+            .width_policy
+            .get_or_insert_with(|| self.width_policy.clone());
         target
     }
 
@@ -44,14 +49,14 @@ impl App {
                 named_color,
                 term,
             ),
-            target,
             pager: self
                 .pager_for_run(
-                    target,
+                    target.clone(),
                     representation,
                     self.paging_is_suppressed_in(matches),
                 )
                 .filter(|_| self.pages_its_output(&extract_command_path(matches).join("."))),
+            target,
         }
     }
 

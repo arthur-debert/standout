@@ -195,7 +195,7 @@ fn clap_usage_error_carries_the_output_flag_and_the_startup_warnings() {
     let result = app.run_with(
         cmd,
         ["app", "--output=json", "not-a-command"],
-        target,
+        target.clone(),
         InputSources::from_process(),
     );
     assert!(
@@ -214,7 +214,12 @@ fn clap_usage_error_carries_the_output_flag_and_the_startup_warnings() {
         result.warnings()
     );
     let theme = crate::Theme::default();
-    let block = render_block_for_target(&theme, ColorPolicy::Never, target, result.warnings());
+    let block = render_block_for_target(
+        &theme,
+        ColorPolicy::Never,
+        target.clone(),
+        result.warnings(),
+    );
     assert!(
         !block.contains("\x1b["),
         "a never color policy must keep warnings plain, got {block:?}"
@@ -246,7 +251,7 @@ fn clap_help_and_version_honour_the_output_flag_from_the_unparsed_line() {
     let help = app.run_with(
         cmd.clone(),
         ["app", "--help", "--output=json"],
-        target,
+        target.clone(),
         InputSources::from_process(),
     );
     assert_eq!(
@@ -347,7 +352,7 @@ fn unparsed_output_mode_skips_help_and_version_spellings_the_command_already_dec
         let result = app.run_with(
             cmd,
             ["app", "--output=json", "not-a-command"],
-            target,
+            target.clone(),
             InputSources::from_process(),
         );
         assert!(
@@ -399,7 +404,7 @@ fn unparsed_output_mode_honours_text_output_on_a_sibling_when_another_branch_own
     let help = app.run_with(
         help_cmd,
         ["app", "sibling", "--help", "--output=json"],
-        target,
+        target.clone(),
         InputSources::from_process(),
     );
     assert_eq!(
@@ -418,7 +423,7 @@ fn unparsed_output_mode_honours_text_output_on_a_sibling_when_another_branch_own
     let short = app.run_with(
         short_cmd,
         ["app", "sibling", "-h", "--output=json"],
-        target,
+        target.clone(),
         InputSources::from_process(),
     );
     assert_eq!(

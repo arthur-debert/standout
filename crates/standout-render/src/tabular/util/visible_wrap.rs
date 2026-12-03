@@ -1,173 +1,73 @@
-use crate::{AmbiguousWidth, WidthCalculator};
+use crate::WidthCalculator;
 use standout_bbparser::StyledText;
-use std::ops::Range;
 
 pub(crate) fn wrap_visible_indent_with_policy(
     s: &str,
     width: usize,
     indent: usize,
-    policy: AmbiguousWidth,
+    policy: &WidthCalculator,
 ) -> Vec<String> {
-    if width == 0 {
-        return vec![];
-    }
-
     let styled = StyledText::parse(s);
-    let mut characters = Vec::new();
-    styled.visit_visible_chars(|character| characters.push(character));
-    let Some(first) = characters
-        .iter()
-        .position(|character| !character.is_whitespace())
-    else {
-        return vec![];
-    };
-    let last = characters
-        .iter()
-        .rposition(|character| !character.is_whitespace())
-        .unwrap()
-        + 1;
-    let calculator = WidthCalculator::new(policy);
-    let total_width = characters[first..last]
-        .iter()
-        .map(|&character| calculator.char_width(character))
-        .sum::<usize>();
-    if total_width <= width {
-        return vec![styled.select_range(first..last)];
-    }
-
-    let mut words = Vec::new();
-    let mut cursor = first;
-    while cursor < last {
-        while cursor < last && characters[cursor].is_whitespace() {
-            cursor += 1;
-        }
-        let start = cursor;
-        while cursor < last && !characters[cursor].is_whitespace() {
-            cursor += 1;
-        }
-        if start < cursor {
-            words.push(start..cursor);
-        }
-    }
-
-    let mut lines = Vec::new();
-    let mut current_words: Vec<Range<usize>> = Vec::new();
-    let mut current_width = 0;
-
-    for word in words {
-        let word_width = range_width(&characters, &word, calculator);
-        let effective_width = if lines.is_empty() {
-            width
-        } else {
-            width.saturating_sub(indent)
-        };
-
-        if word_width > effective_width {
-            if !current_words.is_empty() {
-                push_selected_line(&mut lines, &styled, &current_words, indent);
-                current_words.clear();
-                current_width = 0;
-            }
-
-            let mut start = word.start;
-            while start < word.end {
-                let effective_width = if lines.is_empty() {
-                    width
-                } else {
-                    width.saturating_sub(indent)
-                };
-                if effective_width == 0 {
-                    break;
-                }
-                let remaining = start..word.end;
-                if range_width(&characters, &remaining, calculator) <= effective_width {
-                    current_words.push(remaining);
-                    current_width =
-                        range_width(&characters, current_words.last().unwrap(), calculator);
-                    break;
-                }
-
-                let content_width = effective_width.saturating_sub(1);
-                if content_width == 0 {
-                    let mut line = " ".repeat(if lines.is_empty() { 0 } else { indent });
-                    line.push('…');
-                    lines.push(line);
-                    break;
-                }
-                let count = prefix_count(&characters[start..word.end], content_width, calculator);
-                if count == 0 {
-                    break;
-                }
-                let mut line = " ".repeat(if lines.is_empty() { 0 } else { indent });
-                line.push_str(&styled.select_range(start..start + count));
-                line.push('…');
-                lines.push(line);
-                start += count;
-            }
-            continue;
-        }
-
-        let needed_width = if current_words.is_empty() {
-            word_width
-        } else {
-            current_width + 1 + word_width
-        };
-        if needed_width <= effective_width {
-            current_words.push(word);
-            current_width = needed_width;
-        } else {
-            push_selected_line(&mut lines, &styled, &current_words, indent);
-            current_words.clear();
-            current_words.push(word);
-            current_width = word_width;
-        }
-    }
-
-    if !current_words.is_empty() {
-        push_selected_line(&mut lines, &styled, &current_words, indent);
+    let visible = styled.visible_text();
+    let offsets: Vec<_> = visible
+        .char_indices()
+        .map(|(offset, _)| offset)
+        .chain(std::iter::once(visible.len()))
+        .collect();
+    // `select_range` keeps the controls touching a fragment; those stranded in
+    // discarded whitespace ride on the next fragment, or close the last line.
+    let mut carried_from = 0;
+    let mut lines = super::wrap::wrap_ranges(&visible, width, indent, policy, |range| {
+        let start = offsets.binary_search(&range.start).unwrap();
+        let end = offsets.binary_search(&range.end).unwrap();
+        let mut fragment = styled.controls_at(carried_from..start);
+        fragment.push_str(&styled.select_range(start..end));
+        carried_from = end + 1;
+        fragment
+    });
+    if let Some(last) = lines.last_mut() {
+        last.push_str(&styled.controls_at(carried_from..styled.visible_len() + 1));
     }
     lines
 }
 
-fn push_selected_line(
-    lines: &mut Vec<String>,
-    styled: &StyledText<'_>,
-    ranges: &[Range<usize>],
-    indent: usize,
-) {
-    let mut line = " ".repeat(if lines.is_empty() { 0 } else { indent });
-    line.push_str(&styled.select(ranges, " "));
-    lines.push(line);
-}
-
-fn range_width(characters: &[char], range: &Range<usize>, calculator: WidthCalculator) -> usize {
-    characters[range.clone()]
-        .iter()
-        .map(|&character| calculator.char_width(character))
-        .sum()
-}
-
-fn prefix_count(characters: &[char], max_width: usize, calculator: WidthCalculator) -> usize {
-    let mut width = 0;
-    characters
-        .iter()
-        .take_while(|&&character| {
-            let next = width + calculator.char_width(character);
-            if next > max_width {
-                false
-            } else {
-                width = next;
-                true
-            }
-        })
-        .count()
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::wrap::tests::{any_policy, ink, words};
     use super::*;
-    use crate::tabular::visible_width;
-    use console::strip_ansi_codes;
+    use crate::tabular::{visible_width, wrap_indent_with_policy, wrap_with_policy};
+    use crate::{AmbiguousWidth, GlyphWidths};
+    use proptest::prelude::*;
+    use standout_bbparser::ansi::{ansi_units, strip_escapes};
+
+    #[test]
+    fn wrapping_honors_graphemes_marker_width_and_tiny_columns() {
+        let policy =
+            &WidthCalculator::default().with_glyph_widths(GlyphWidths::new([("⏲", 2)]).unwrap());
+        let source = "a⏲👩‍💻✈️b";
+        let expected = ["a…", "⏲…", "👩‍💻…", "✈️b"];
+        assert_eq!(wrap_with_policy(source, 3, policy), expected);
+        let styled = "[outer]a⏲👩[inner]‍💻[/inner]✈️b[/outer]";
+        let lines = wrap_visible_indent_with_policy(styled, 3, 0, policy);
+        assert_eq!(
+            crate::tabular::wrap("ab\x1b[31mcdef\x1b[0m", 3),
+            ["ab…", "\x1b[31mcd…", "ef\x1b[0m"]
+        );
+        assert_eq!(lines[2], "[outer]👩[inner]‍💻[/inner][/outer]…");
+        assert_eq!(
+            lines
+                .iter()
+                .map(|s| StyledText::parse(s).visible_text())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(wrap_with_policy("✈️AB", 2, policy), ["✈️", "AB"]);
+        assert_eq!(wrap_with_policy("✈️A", 1, policy), ["…", "A"]);
+        assert_eq!(
+            wrap_with_policy("日本語", 4, AmbiguousWidth::Wide),
+            ["日…", "本語"]
+        );
+    }
 
     #[test]
     fn styled_wrap_uses_the_same_ansi_parser_as_measurement() {
@@ -175,13 +75,105 @@ mod tests {
             let input = format!("{open}[outer]abcdefghij[/outer]{close}");
             assert_eq!(visible_width(&input), 10);
 
-            let lines = wrap_visible_indent_with_policy(&input, 5, 0, AmbiguousWidth::Narrow);
+            let lines = wrap_visible_indent_with_policy(&input, 5, 0, &WidthCalculator::default());
             assert!(lines.iter().all(|line| visible_width(line) <= 5));
-            let plain = lines
-                .iter()
-                .map(|line| strip_ansi_codes(&standout_bbparser::strip_tags(line)).replace('…', ""))
-                .collect::<String>();
-            assert_eq!(plain, "abcdefghij");
+            assert_eq!(
+                ink(&strip_escapes(&standout_bbparser::strip_tags(
+                    &lines.concat()
+                ))),
+                "abcdefghij"
+            );
+        }
+    }
+
+    #[test]
+    fn controls_between_words_survive_a_styled_wrap_like_a_plain_one() {
+        let policy = &WidthCalculator::default();
+        let source = "aa \x1b[31m bb\x1b[0m \x1b[1m";
+        let expected = ["aa", "\x1b[31mbb\x1b[0m\x1b[1m"];
+        assert_eq!(wrap_with_policy(source, 2, policy), expected);
+        assert_eq!(
+            wrap_visible_indent_with_policy(source, 2, 0, policy),
+            expected
+        );
+        assert_eq!(
+            wrap_visible_indent_with_policy("[b]aa[/b] \x1b[31m [b]bb[/b]\x1b[0m", 2, 0, policy),
+            ["[b]aa[/b]", "\x1b[31m[b]bb[/b]\x1b[0m"]
+        );
+    }
+
+    #[test]
+    fn a_wrapped_fragment_spells_its_literal_brackets_escaped() {
+        let policy = &WidthCalculator::default();
+        let lines = wrap_visible_indent_with_policy("[b]a\\[1] b\\[2][/b] c", 4, 0, policy);
+        assert_eq!(lines, ["[b]a\\[1\\][/b]", "[b]b\\[2\\][/b]", "c"]);
+        for line in &lines {
+            assert!(visible_width(line) <= 4);
+        }
+    }
+
+    fn tagged(escapes: bool) -> impl Strategy<Value = String> {
+        prop::collection::vec(
+            (
+                words(escapes),
+                prop::sample::select(vec![None, Some("outer"), Some("inner")]),
+            ),
+            1..4,
+        )
+        .prop_map(|parts| {
+            parts
+                .into_iter()
+                .map(|(text, tag)| match tag {
+                    Some(tag) => format!("[{tag}]{text}[/{tag}]"),
+                    None => text,
+                })
+                .collect()
+        })
+    }
+
+    fn controls(text: &str) -> String {
+        ansi_units(text)
+            .filter(|unit| unit.is_escape)
+            .map(|unit| unit.text)
+            .collect()
+    }
+
+    proptest! {
+        #[test]
+        fn a_styled_wrap_breaks_where_its_visible_text_breaks_and_keeps_every_control(
+            text in tagged(true),
+            width in 1usize..24,
+            indent in 0usize..5,
+            policy in any_policy(),
+        ) {
+            let lines = wrap_visible_indent_with_policy(&text, width, indent, &policy);
+            let visible = StyledText::parse(&text).visible_text();
+            prop_assert_eq!(
+                lines
+                    .iter()
+                    .map(|line| StyledText::parse(line).visible_text())
+                    .collect::<Vec<_>>(),
+                wrap_indent_with_policy(&visible, width, indent, &policy)
+            );
+            for line in &lines {
+                prop_assert!(policy.visible_width(line) <= width, "{line:?}");
+                let mut depth = 0i32;
+                StyledText::parse(line).visit(|event| match event {
+                    standout_bbparser::StyledTextEvent::OpenTag(_) => depth += 1,
+                    standout_bbparser::StyledTextEvent::CloseTag(_) => depth -= 1,
+                    _ => {}
+                });
+                prop_assert_eq!(depth, 0, "{:?}", line);
+            }
+            if !lines.is_empty() {
+                let kept = controls(&lines.concat());
+                let mut rest = kept.as_str();
+                for unit in ansi_units(&text).filter(|unit| unit.is_escape) {
+                    let found = rest.find(unit.text);
+                    prop_assert!(found.is_some(), "{:?} lost from {:?}", unit.text, lines);
+                    rest = &rest[found.unwrap() + unit.text.len()..];
+                }
+            }
         }
     }
 }

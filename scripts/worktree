@@ -29,5 +29,12 @@ if git show-ref --verify --quiet "refs/heads/$1"; then
 else
   git worktree add -b "$1" "$standout_tree" "${2:-HEAD}" >&2
 fi
-(cd "$standout_tree" && scripts/session-start) >&2
-printf '%s\n' "$standout_tree"
+if (cd "$standout_tree" && scripts/session-start) >&2; then
+  printf '%s\n' "$standout_tree"
+else
+  standout_setup_status=$?
+  if ! git worktree remove "$standout_tree" >&2; then
+    printf 'Worktree setup failed. Rerun scripts/session-start in %s.\n' "$standout_tree" >&2
+  fi
+  exit "$standout_setup_status"
+fi

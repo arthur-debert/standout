@@ -11,7 +11,7 @@ use crate::template::functions::test_data::SimpleData;
 #[test]
 fn test_render_with_icons_classic() {
     use crate::request::convenience_engine;
-    use crate::{AmbiguousWidth, IconDefinition, IconMode};
+    use crate::{IconDefinition, IconMode};
 
     let theme = Theme::new()
         .add_icon(
@@ -37,7 +37,7 @@ fn test_render_with_icons_classic() {
             stderr_color_capability: false,
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::Classic,
-            ambiguous_width: AmbiguousWidth::Narrow,
+            width_policy: None,
         },
         engine: convenience_engine(),
         registry: None,
@@ -52,7 +52,7 @@ fn test_render_with_icons_classic() {
 #[test]
 fn test_render_with_icons_nerdfont() {
     use crate::request::convenience_engine;
-    use crate::{AmbiguousWidth, IconDefinition, IconMode};
+    use crate::{IconDefinition, IconMode};
 
     let theme = Theme::new().add_icon(
         "check",
@@ -76,7 +76,7 @@ fn test_render_with_icons_nerdfont() {
             stderr_color_capability: false,
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::NerdFont,
-            ambiguous_width: AmbiguousWidth::Narrow,
+            width_policy: None,
         },
         engine: convenience_engine(),
         registry: None,

@@ -1,7 +1,6 @@
 use super::types::{FlatDataSpec, Width};
-use super::util::visible_width_with_policy;
 use crate::template::presentation::escape_text;
-use crate::AmbiguousWidth;
+use crate::{AmbiguousWidth, WidthCalculator};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedWidths {
@@ -34,16 +33,16 @@ impl FlatDataSpec {
     pub fn resolve_widths_with_policy(
         &self,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
     ) -> ResolvedWidths {
         self.prepared_text()
-            .resolve_prepared_widths(total_width, policy)
+            .resolve_prepared_widths(total_width, &policy.into())
     }
 
     pub(crate) fn resolve_prepared_widths(
         &self,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> ResolvedWidths {
         self.resolve_widths_impl(total_width, None, policy)
     }
@@ -60,7 +59,7 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         data: &[Vec<S>],
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
     ) -> ResolvedWidths {
         let data: Vec<Vec<_>> = data
             .iter()
@@ -71,14 +70,14 @@ impl FlatDataSpec {
             })
             .collect();
         self.prepared_text()
-            .resolve_prepared_widths_from_data(total_width, &data, policy)
+            .resolve_prepared_widths_from_data(total_width, &data, &policy.into())
     }
 
     pub(crate) fn resolve_prepared_widths_from_data<S: AsRef<str>>(
         &self,
         total_width: usize,
         data: &[Vec<S>],
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> ResolvedWidths {
         let measured = self.measure_columns(data, policy);
         self.resolve_prepared_widths_measured(total_width, &measured, policy)
@@ -87,14 +86,14 @@ impl FlatDataSpec {
     pub(crate) fn measure_columns<S: AsRef<str>>(
         &self,
         data: &[Vec<S>],
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> Vec<usize> {
         let mut max_data_widths: Vec<usize> = vec![0; self.columns.len()];
 
         for row in data {
             for (i, cell) in row.iter().enumerate() {
                 if i < max_data_widths.len() {
-                    let cell_width = visible_width_with_policy(cell.as_ref(), policy);
+                    let cell_width = policy.visible_width(cell.as_ref());
                     max_data_widths[i] = max_data_widths[i].max(cell_width);
                 }
             }
@@ -107,7 +106,7 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         measured: &[usize],
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> ResolvedWidths {
         self.resolve_widths_impl(total_width, Some(measured), policy)
     }
@@ -116,7 +115,7 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         data_widths: Option<&[usize]>,
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> ResolvedWidths {
         if self.columns.is_empty() {
             return ResolvedWidths { widths: vec![] };

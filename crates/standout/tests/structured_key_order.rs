@@ -3,9 +3,7 @@ use serde::Serialize;
 use standout::cli::FnHandler;
 use standout::cli::{App, Output};
 use standout::EmbeddedTemplates;
-use standout::{
-    AmbiguousWidth, ColorMode, IconMode, InputSources, Representation, TargetProperties,
-};
+use standout::{ColorMode, IconMode, InputSources, Representation, TargetProperties};
 
 const TEMPLATES: &[(&str, &str)] = &[("info", "unused")];
 
@@ -52,7 +50,7 @@ fn dispatch(mode: Representation) -> String {
         stderr_color_capability: false,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
+        width_policy: None,
     };
     let result = app.run_with(
         cmd,

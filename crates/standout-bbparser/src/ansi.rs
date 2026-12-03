@@ -17,14 +17,24 @@
 //! channels are not read as resets. Whatever is left open closes with one
 //! `ESC [ 0 m`.
 //!
+//! Control strings are units too: OSC, DCS, SOS, PM and APC run from their
+//! introducer to the string terminator (OSC also to BEL), and one with no
+//! terminator, or with a control character in its body, is plain text. An OSC 8
+//! hyperlink is the one string that carries state, so a cut inside a link
+//! closes the link as well.
+//!
 //! Walking and balancing live together because separating them is what leaks
 //! colour: a caller walking the text itself has to remember the rule, and one
 //! that forgets emits an opener with no reset, dyeing every later line of
 //! terminal output.
 
 use console::AnsiCodeIterator;
+use std::borrow::Cow;
+use std::ops::Range;
 
 const ANSI_RESET: &str = "\u{1b}[0m";
+const LINK_CLOSE: &str = "\u{1b}]8;;\u{1b}\\";
+const LINK_CLOSE_AND_RESET: &str = "\u{1b}]8;;\u{1b}\\\u{1b}[0m";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnsiUnit<'a> {
@@ -33,17 +43,116 @@ pub struct AnsiUnit<'a> {
     pub is_escape: bool,
 }
 
-pub fn ansi_units(source: &str) -> impl Iterator<Item = AnsiUnit<'_>> {
-    let mut offset = 0;
-    AnsiCodeIterator::new(source).map(move |(text, is_escape)| {
-        let unit = AnsiUnit {
-            text,
-            offset,
-            is_escape,
+pub struct AnsiUnits<'a> {
+    source: &'a str,
+    offset: usize,
+    found: Option<Range<usize>>,
+}
+
+pub fn ansi_units(source: &str) -> AnsiUnits<'_> {
+    AnsiUnits {
+        source,
+        offset: 0,
+        found: None,
+    }
+}
+
+impl<'a> Iterator for AnsiUnits<'a> {
+    type Item = AnsiUnit<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let escape = match self.found.take() {
+            Some(escape) => escape,
+            None if self.offset == self.source.len() => return None,
+            None => next_escape(self.source, self.offset),
         };
-        offset += text.len();
-        unit
+        let is_escape = escape.start == self.offset;
+        let unit = if is_escape {
+            escape
+        } else {
+            let plain = self.offset..escape.start;
+            self.found = Some(escape).filter(|escape| !escape.is_empty());
+            plain
+        };
+        self.offset = unit.end;
+        Some(AnsiUnit {
+            text: &self.source[unit.clone()],
+            offset: unit.start,
+            is_escape,
+        })
+    }
+}
+
+pub fn strip_escapes(source: &str) -> Cow<'_, str> {
+    let mut units = ansi_units(source).peekable();
+    match units.peek() {
+        None => return Cow::Borrowed(""),
+        Some(unit) if !unit.is_escape && unit.text.len() == source.len() => {
+            return Cow::Borrowed(source)
+        }
+        Some(_) => {}
+    }
+    Cow::Owned(
+        units
+            .filter(|unit| !unit.is_escape)
+            .map(|unit| unit.text)
+            .collect(),
+    )
+}
+
+fn next_escape(source: &str, mut from: usize) -> Range<usize> {
+    while let Some(start) = next_introducer(source, from) {
+        if let Some(len) = escape_len(&source[start..]) {
+            return start..start + len;
+        }
+        from = start + 1;
+    }
+    source.len()..source.len()
+}
+
+// In UTF-8 a C1 control is 0xC2 followed by its own code point.
+fn next_introducer(source: &str, from: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    (from..bytes.len()).find(|&at| match bytes[at] {
+        0x1b => true,
+        0xc2 => matches!(
+            bytes.get(at + 1),
+            Some(0x90 | 0x98 | 0x9b | 0x9d | 0x9e | 0x9f)
+        ),
+        _ => false,
     })
+}
+
+fn escape_len(text: &str) -> Option<usize> {
+    let mut introducer = text.chars();
+    let ends_at_bel = match (introducer.next()?, introducer.next()) {
+        ('\u{1b}', Some(']')) | ('\u{9d}', _) => true,
+        ('\u{1b}', Some('P' | 'X' | '^' | '_'))
+        | ('\u{90}' | '\u{98}' | '\u{9e}' | '\u{9f}', _) => false,
+        _ => return sequence_len(text),
+    };
+    // ESC plus a final byte and a lone C1 introducer are both two bytes.
+    for (index, character) in text[2..].char_indices() {
+        let at = 2 + index;
+        match character {
+            '\u{7}' if ends_at_bel => return Some(at + 1),
+            '\u{9c}' => return Some(at + 2),
+            '\u{1b}' if text[at + 1..].starts_with('\\') => return Some(at + 2),
+            character if character.is_control() => break,
+            _ => {}
+        }
+    }
+    None
+}
+
+// No sequence runs past the next introducer, and stopping the matcher there
+// keeps it from applying its own, version-dependent, control string rules.
+fn sequence_len(text: &str) -> Option<usize> {
+    let end = next_introducer(text, 1).unwrap_or(text.len());
+    match AnsiCodeIterator::new(&text[..end]).next() {
+        Some((escape, true)) => Some(escape.len()),
+        _ => None,
+    }
 }
 
 // The codes are ECMA-48 SGR, plus the 73/74/75 superscript extension.
@@ -77,10 +186,27 @@ fn opened_group(code: u16) -> Option<usize> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AnsiBalance {
     open_groups: u32,
+    link_open: bool,
+}
+
+fn hyperlink_target(escape: &str) -> Option<&str> {
+    let body = escape
+        .strip_prefix("\u{1b}]")
+        .or_else(|| escape.strip_prefix('\u{9d}'))?
+        .strip_prefix("8;")?;
+    let body = body
+        .strip_suffix('\u{7}')
+        .or_else(|| body.strip_suffix("\u{1b}\\"))
+        .or_else(|| body.strip_suffix('\u{9c}'))?;
+    body.split_once(';').map(|(_, target)| target)
 }
 
 impl AnsiBalance {
     pub fn observe(&mut self, escape: &str) {
+        if let Some(target) = hyperlink_target(escape) {
+            self.link_open = !target.is_empty();
+            return;
+        }
         let Some(parameters) = escape
             .strip_prefix("\u{1b}[")
             .or_else(|| escape.strip_prefix('\u{9b}'))
@@ -130,10 +256,11 @@ impl AnsiBalance {
     }
 
     pub fn closing(self) -> &'static str {
-        if self.open_groups != 0 {
-            ANSI_RESET
-        } else {
-            ""
+        match (self.link_open, self.open_groups != 0) {
+            (false, false) => "",
+            (false, true) => ANSI_RESET,
+            (true, false) => LINK_CLOSE,
+            (true, true) => LINK_CLOSE_AND_RESET,
         }
     }
 }
@@ -164,6 +291,122 @@ mod tests {
         "escaped \\[not a tag\\] \u{1b}[31mred",
         "\u{1b}[38;2;255;0;0mtruecolor\u{1b}[0m",
     ];
+
+    const CONTROL_STRINGS: &[&str] = &[
+        "\u{1b}]0;title\u{7}",
+        "\u{1b}]8;;https://example.com\u{1b}\\",
+        "\u{1b}]8;id=a;https://example.com/?q=[x]\u{7}",
+        "\u{9d}8;;https://example.com\u{9c}",
+        "\u{1b}Pq#0;2;0;0;0\u{1b}\\",
+        "\u{90}payload\u{9c}",
+        "\u{1b}X start of string\u{1b}\\",
+        "\u{98}start of string\u{9c}",
+        "\u{1b}^private\u{1b}\\",
+        "\u{9e}private\u{1b}\\",
+        "\u{1b}_Gf=100;payload\u{1b}\\",
+        "\u{9f}application\u{1b}\\",
+    ];
+
+    #[test]
+    fn a_terminated_control_string_is_one_escape_unit() {
+        for string in CONTROL_STRINGS {
+            let source = format!("ab{string}cd\u{1b}[31m{string}");
+            let units: Vec<_> = ansi_units(&source).collect();
+            assert_eq!(
+                units,
+                [
+                    AnsiUnit {
+                        text: "ab",
+                        offset: 0,
+                        is_escape: false
+                    },
+                    AnsiUnit {
+                        text: string,
+                        offset: 2,
+                        is_escape: true
+                    },
+                    AnsiUnit {
+                        text: "cd",
+                        offset: 2 + string.len(),
+                        is_escape: false
+                    },
+                    AnsiUnit {
+                        text: "\u{1b}[31m",
+                        offset: 4 + string.len(),
+                        is_escape: true
+                    },
+                    AnsiUnit {
+                        text: string,
+                        offset: 9 + string.len(),
+                        is_escape: true
+                    },
+                ],
+                "{string:?}"
+            );
+            assert_eq!(strip_escapes(&source), "abcd");
+        }
+    }
+
+    #[test]
+    fn a_control_string_that_never_ends_cleanly_hides_no_text() {
+        for (source, kept) in [
+            ("\u{1b}]0;title", "\u{1b}]0;title"),
+            ("\u{1b}]0;ti\ntle\u{7} after", "\u{1b}]0;ti\ntle\u{7} after"),
+            ("\u{1b}Ppayload\u{7} after", "\u{1b}Ppayload\u{7} after"),
+            ("\u{1b}]0;a\u{1b}[31mb\u{7}c", "\u{1b}]0;ab\u{7}c"),
+            ("\u{9d}never closed", "\u{9d}never closed"),
+            ("\u{1b}]0;a\u{7}\u{1b}]0;b", "\u{1b}]0;b"),
+            ("\u{1b}\u{1b}[31mred", "\u{1b}red"),
+        ] {
+            assert_eq!(strip_escapes(source), kept, "{source:?}");
+            let rebuilt: String = ansi_units(source).map(|unit| unit.text).collect();
+            assert_eq!(rebuilt, source);
+        }
+    }
+
+    #[test]
+    fn plain_text_between_sequences_is_one_unit() {
+        let units: Vec<_> = ansi_units("a\u{1b}]b\u{9d}c\u{1b}[31md").collect();
+        assert_eq!(
+            units.iter().map(|unit| unit.text).collect::<Vec<_>>(),
+            ["a\u{1b}]b\u{9d}c", "\u{1b}[31m", "d"]
+        );
+        assert!(!units[0].is_escape && units[1].is_escape && !units[2].is_escape);
+    }
+
+    #[test]
+    fn stripping_text_without_escapes_borrows_it() {
+        assert!(matches!(
+            strip_escapes("plain [tag] text"),
+            Cow::Borrowed(_)
+        ));
+        assert!(matches!(strip_escapes(""), Cow::Borrowed("")));
+        assert_eq!(strip_escapes("\u{1b}[31m"), "");
+    }
+
+    #[test]
+    fn a_cut_inside_a_hyperlink_closes_the_link() {
+        let open = "\u{1b}]8;;https://example.com\u{1b}\\";
+        for open in [
+            open,
+            "\u{1b}]8;id=a;https://example.com\u{7}",
+            "\u{9d}8;;https://example.com\u{9c}",
+        ] {
+            assert_eq!(closing_for(&format!("{open}name")), LINK_CLOSE, "{open:?}");
+        }
+        assert_eq!(closing_for(&format!("{open}name{LINK_CLOSE}")), "");
+        assert_eq!(closing_for(&format!("{open}name\u{1b}]8;;\u{7}")), "");
+        assert_eq!(
+            closing_for(&format!("\u{1b}[1m{open}name")),
+            LINK_CLOSE_AND_RESET
+        );
+        assert_eq!(
+            closing_for(&format!("\u{1b}[1m{open}name{LINK_CLOSE}")),
+            ANSI_RESET
+        );
+        assert_eq!(closing_for(&format!("{open}a\u{1b}[0mb")), LINK_CLOSE);
+        assert_eq!(closing_for("\u{1b}]0;title\u{7}text"), "");
+    }
 
     #[test]
     fn closing_for_reads_the_whole_prefix_a_cut_kept() {

@@ -6,7 +6,7 @@ use standout::cli::FnHandler;
 use standout::cli::{App, DispatchResult, Output};
 use standout::EmbeddedTemplates;
 use standout::Theme;
-use standout::{AmbiguousWidth, ColorMode, IconMode, TargetProperties};
+use standout::{ColorMode, IconMode, TargetProperties};
 use standout_fixtures::downstream;
 use standout_render::{Representation, TagResolution};
 use standout_test::{TestHarness, TestResult};
@@ -34,7 +34,7 @@ fn piped_target() -> TargetProperties {
         stderr_color_capability: false,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
+        width_policy: None,
     }
 }
 fn undefined_tag_app() -> App {

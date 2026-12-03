@@ -37,7 +37,11 @@ const TEMPLATES: &[(&str, &str)] = &[
     ),
 ];
 fn build_echo_app(template_name: &'static str) -> App {
+    build_echo_app_with_glyphs(template_name, Default::default())
+}
+fn build_echo_app_with_glyphs(template_name: &'static str, widths: standout::GlyphWidths) -> App {
     App::builder()
+        .glyph_widths(widths)
         .templates(EmbeddedTemplates::new(TEMPLATES, ""))
         .command_with(
             "echo",

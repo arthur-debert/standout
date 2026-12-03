@@ -6,13 +6,7 @@ cd "$project_root"
 # shellcheck source=scripts/agent-env
 source scripts/agent-env
 
-CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
-if [[ "$CARGO_TARGET_DIR" != /* ]]; then
-    CARGO_TARGET_DIR="$project_root/$CARGO_TARGET_DIR"
-fi
-export CARGO_TARGET_DIR
-
-for tool in node markdownlint prettier shellcheck sccache; do
+for tool in node markdownlint prettier shellcheck; do
     [[ -x "$project_root/.quality-tools/bin/$tool" ]] || {
         printf '%s is required; run scripts/install-quality-tools\n' "$tool" >&2
         exit 1
@@ -62,6 +56,25 @@ compile(path.read_bytes(), str(path), "exec")
 PYTHON
     fi
 done < <(git ls-files -z -- '*.py' 'scripts/*')
+
+if [[ ${1:-} == --staged ]]; then
+    rust_changes=$(git diff --cached --name-only --no-renames -- \
+        '*.rs' ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' \
+        '.cargo/config' '.cargo/config.toml' 'rust-toolchain' 'rust-toolchain.toml' \
+        'rustfmt.toml' '.rustfmt.toml' 'clippy.toml' '.clippy.toml' 'scripts/rustc-wrapper')
+    [[ -n "$rust_changes" ]] || exit 0
+fi
+
+[[ -x "$project_root/.quality-tools/bin/sccache" ]] || {
+    printf 'sccache is required; run scripts/install-quality-tools\n' >&2
+    exit 1
+}
+
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
+if [[ "$CARGO_TARGET_DIR" != /* ]]; then
+    CARGO_TARGET_DIR="$project_root/$CARGO_TARGET_DIR"
+fi
+export CARGO_TARGET_DIR
 
 printf 'Checking Rust formatting\n'
 cargo fmt --all -- --check

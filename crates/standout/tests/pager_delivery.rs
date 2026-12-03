@@ -287,7 +287,7 @@ fn dispatch_reports_the_decision_the_argv_path_reports() {
     let from_argv = app.run_with_color(
         command(),
         ["myapp", "log"],
-        target,
+        target.clone(),
         ColorPolicy::Auto,
         InputSources::from_process(),
     );

@@ -9,10 +9,7 @@ pub enum ColorMode {
 
 #[cfg(feature = "os-theme")]
 pub(crate) fn probe_color_mode() -> ColorMode {
-    #[cfg(target_os = "macos")]
     let mode = detect_os_theme().unwrap_or(OsThemeMode::Light);
-    #[cfg(not(target_os = "macos"))]
-    let mode = detect_os_theme();
     match mode {
         OsThemeMode::Dark => ColorMode::Dark,
         _ => ColorMode::Light,
@@ -56,7 +53,7 @@ mod tests {
             stderr_color_capability: true,
             color_scheme,
             icon_mode: crate::IconMode::Classic,
-            ambiguous_width: crate::AmbiguousWidth::Narrow,
+            width_policy: None,
         }
     }
 

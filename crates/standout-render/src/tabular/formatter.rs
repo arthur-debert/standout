@@ -8,15 +8,12 @@ use super::traits::TabularRow;
 use super::types::{
     Align, Anchor, Column, FlatDataSpec, Overflow, SubColumns, TabularSpec, TruncateAt, Width,
 };
-use super::util::{
-    truncate_visible_end_with_policy, truncate_visible_middle_with_policy,
-    truncate_visible_start_with_policy, visible_width_with_policy, wrap_visible_indent_with_policy,
-};
+use super::util::wrap_visible_indent_with_policy;
 use crate::template::presentation::{escape_text, fragment, markup, parse_markup};
 fn stringify(value: &minijinja::Value) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(markup(value))
 }
-use crate::{AmbiguousWidth, FormattedText};
+use crate::{AmbiguousWidth, FormattedText, WidthCalculator};
 
 #[derive(Clone, Debug)]
 pub struct TabularFormatter {
@@ -26,26 +23,26 @@ pub struct TabularFormatter {
     prefix: String,
     suffix: String,
     total_width: usize,
-    ambiguous_width: AmbiguousWidth,
+    policy: WidthCalculator,
 }
 
 impl TabularFormatter {
     pub fn new(spec: &FlatDataSpec, total_width: usize) -> Self {
-        Self::with_ambiguous_width(spec, total_width, AmbiguousWidth::Narrow)
+        Self::with_policy(spec, total_width, AmbiguousWidth::Narrow)
     }
 
-    pub fn with_ambiguous_width(
+    pub fn with_policy(
         spec: &FlatDataSpec,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
-        Self::from_prepared_spec(&spec.prepared_text(), total_width, policy)
+        Self::from_prepared_spec(&spec.prepared_text(), total_width, &policy.into())
     }
 
     pub(crate) fn from_prepared_spec(
         spec: &FlatDataSpec,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> Self {
         let resolved = spec.resolve_prepared_widths(total_width, policy);
         Self::from_prepared_resolved(spec, resolved, total_width, policy)
@@ -75,16 +72,16 @@ impl TabularFormatter {
         spec: &FlatDataSpec,
         resolved: ResolvedWidths,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
-        Self::from_prepared_resolved(&spec.prepared_text(), resolved, total_width, policy)
+        Self::from_prepared_resolved(&spec.prepared_text(), resolved, total_width, &policy.into())
     }
 
     pub(crate) fn from_prepared_resolved(
         spec: &FlatDataSpec,
         resolved: ResolvedWidths,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: &WidthCalculator,
     ) -> Self {
         TabularFormatter {
             columns: spec.columns.clone(),
@@ -93,18 +90,18 @@ impl TabularFormatter {
             prefix: spec.decorations.row_prefix.clone(),
             suffix: spec.decorations.row_suffix.clone(),
             total_width,
-            ambiguous_width: policy,
+            policy: policy.clone(),
         }
     }
 
     pub fn with_widths(columns: Vec<Column>, widths: Vec<usize>) -> Self {
-        Self::with_widths_and_ambiguous_width(columns, widths, AmbiguousWidth::Narrow)
+        Self::with_widths_and_policy(columns, widths, AmbiguousWidth::Narrow)
     }
 
-    pub fn with_widths_and_ambiguous_width(
+    pub fn with_widths_and_policy(
         columns: Vec<Column>,
         widths: Vec<usize>,
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
         let total_width = widths.iter().sum();
         TabularFormatter {
@@ -114,20 +111,20 @@ impl TabularFormatter {
             prefix: String::new(),
             suffix: String::new(),
             total_width,
-            ambiguous_width: policy,
+            policy: policy.into(),
         }
     }
 
     pub fn from_type<T: super::traits::Tabular>(total_width: usize) -> Self {
-        Self::from_type_with_ambiguous_width::<T>(total_width, AmbiguousWidth::Narrow)
+        Self::from_type_with_policy::<T>(total_width, AmbiguousWidth::Narrow)
     }
 
-    pub fn from_type_with_ambiguous_width<T: super::traits::Tabular>(
+    pub fn from_type_with_policy<T: super::traits::Tabular>(
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
         let spec: TabularSpec = T::tabular_spec();
-        Self::with_ambiguous_width(&spec, total_width, policy)
+        Self::with_policy(&spec, total_width, policy)
     }
 
     pub fn total_width(mut self, width: usize) -> Self {
@@ -221,7 +218,7 @@ impl TabularFormatter {
             let width = self.widths.get(i).copied().unwrap_or(0);
             let value = values.get(i).map(|s| s.as_ref()).unwrap_or(&col.null_repr);
 
-            let formatted = format_cell_with_policy(value, width, col, self.ambiguous_width);
+            let formatted = format_cell_with_policy(value, width, col, &self.policy);
             result.push_str(&formatted);
         }
 
@@ -252,12 +249,8 @@ impl TabularFormatter {
                     Some(MarkupCellValue::Single(s)) => vec![s],
                     None => vec![],
                 };
-                let formatted = format_sub_cells_with_policy(
-                    sub_cols,
-                    &sub_values,
-                    width,
-                    self.ambiguous_width,
-                );
+                let formatted =
+                    format_sub_cells_with_policy(sub_cols, &sub_values, width, &self.policy);
                 result.push_str(&formatted);
             } else {
                 let value = match values.get(i) {
@@ -265,7 +258,7 @@ impl TabularFormatter {
                     Some(MarkupCellValue::Sub(v)) => v.first().copied().unwrap_or(&col.null_repr),
                     None => &col.null_repr,
                 };
-                let formatted = format_cell_with_policy(value, width, col, self.ambiguous_width);
+                let formatted = format_cell_with_policy(value, width, col, &self.policy);
                 result.push_str(&formatted);
             }
         }
@@ -285,9 +278,9 @@ impl TabularFormatter {
             return (0, transition);
         }
 
-        let prefix_width = visible_width_with_policy(&self.prefix, self.ambiguous_width);
-        let suffix_width = visible_width_with_policy(&self.suffix, self.ambiguous_width);
-        let sep_width = visible_width_with_policy(&self.separator, self.ambiguous_width);
+        let prefix_width = self.policy.visible_width(&self.prefix);
+        let suffix_width = self.policy.visible_width(&self.suffix);
+        let sep_width = self.policy.visible_width(&self.separator);
         let content_width: usize = self.widths.iter().sum();
         let num_seps = self.columns.len().saturating_sub(1);
         let current_total = prefix_width + content_width + (num_seps * sep_width) + suffix_width;
@@ -312,7 +305,7 @@ impl TabularFormatter {
             .map(|(i, col)| {
                 let width = self.widths.get(i).copied().unwrap_or(0);
                 let value = values.get(i).map(|s| s.as_ref()).unwrap_or(&col.null_repr);
-                format_cell_lines_with_policy(value, width, col, self.ambiguous_width)
+                format_cell_lines_with_policy(value, width, col, &self.policy)
             })
             .collect();
 
@@ -343,7 +336,7 @@ impl TabularFormatter {
                 }
 
                 let width = self.widths.get(i).copied().unwrap_or(0);
-                let line = cell.line_with_policy(line_idx, width, col.align, self.ambiguous_width);
+                let line = cell.line_with_policy(line_idx, width, col.align, &self.policy);
                 row.push_str(&line);
             }
 
@@ -375,15 +368,18 @@ impl TabularFormatter {
     }
 
     pub fn ambiguous_width(&self) -> AmbiguousWidth {
-        self.ambiguous_width
+        self.policy.ambiguous_width()
+    }
+
+    pub fn width_policy(&self) -> &WidthCalculator {
+        &self.policy
     }
 
     pub(crate) fn rendered_width(&self) -> usize {
         self.widths.iter().sum::<usize>()
-            + visible_width_with_policy(&self.prefix, self.ambiguous_width)
-            + visible_width_with_policy(&self.suffix, self.ambiguous_width)
-            + self.columns.len().saturating_sub(1)
-                * visible_width_with_policy(&self.separator, self.ambiguous_width)
+            + self.policy.visible_width(&self.prefix)
+            + self.policy.visible_width(&self.suffix)
+            + self.columns.len().saturating_sub(1) * self.policy.visible_width(&self.separator)
     }
 
     pub(crate) fn limit_to_width(&mut self, maximum: usize) {
@@ -611,7 +607,7 @@ mod tests {
 
     #[test]
     fn explicit_width_constructor_accepts_ambiguous_width_policy() {
-        let formatter = TabularFormatter::with_widths_and_ambiguous_width(
+        let formatter = TabularFormatter::with_widths_and_policy(
             vec![Column::new(Width::Fixed(4))],
             vec![4],
             AmbiguousWidth::Wide,

@@ -6,8 +6,8 @@ use standout::cli::{
     App, CompletedRun, EventsFnHandler, FnHandler, Output, Results, Summary, SummaryResult,
 };
 use standout::{
-    AmbiguousWidth, ColorMode, ColorPolicy, EmbeddedTemplates, FormattedText, IconMode,
-    InputSources, TargetProperties, Theme,
+    ColorMode, ColorPolicy, EmbeddedTemplates, FormattedText, IconMode, InputSources,
+    TargetProperties, Theme,
 };
 
 const ORDINARY: &str = "[accent]forged[/accent]\x1b[31mraw\x1b[0m";
@@ -86,7 +86,7 @@ fn run(command: &str, output: Option<&str>, color: ColorPolicy) -> CompletedRun 
             stderr_color_capability: true,
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::Classic,
-            ambiguous_width: AmbiguousWidth::Narrow,
+            width_policy: None,
         },
         color,
         InputSources::from_process(),

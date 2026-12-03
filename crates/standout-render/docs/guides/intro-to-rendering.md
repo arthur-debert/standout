@@ -128,7 +128,7 @@ The same render as an explicit request — destination facts on `TargetPropertie
 use std::collections::HashMap;
 use serde_json::json;
 use standout_render::{
-    AmbiguousWidth, ColorMode, ColorPolicy, IconMode, Representation, RenderRequest,
+    ColorMode, ColorPolicy, IconMode, Representation, RenderRequest,
     TargetProperties, TemplateRef, Theme, default_template_engine, render_request,
 };
 use console::Style;
@@ -148,7 +148,7 @@ let request = RenderRequest {
         stderr_color_capability: true,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
+        width_policy: None,
     },
     engine: default_template_engine(),
     registry: None,
@@ -413,7 +413,8 @@ let renderer = Renderer::new(Theme::new())?
 
 The selection flows through measurement, ANSI and style-tag-aware visible
 width, padding, truncation, wrapping, tabular formatting, and MiniJinja width
-filters. Standout makes no locale-based guess and promises no automatic
+filters. `Renderer::with_glyph_widths` adds exact widths for individual glyphs
+to the same policy; see the tabular guide. Standout makes no locale-based guess and promises no automatic
 detection. The policy-aware helper variants, such as
 `standout_render::tabular::display_width_with_policy`, are available when
 formatting directly.

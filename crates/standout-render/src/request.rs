@@ -17,12 +17,10 @@ use crate::template::{
     render_engine_split_named, MiniJinjaEngine, RenderResult, TemplateEngine, TemplateRegistry,
 };
 use crate::theme::{probe_color_mode, probe_icon_mode, ColorMode, IconMode, Theme};
-use crate::AmbiguousWidth;
-
 pub type SharedTemplateEngine = Rc<RefCell<Box<dyn TemplateEngine>>>;
 
 // Per stream: stdout and stderr can differ (piped command, TTY warnings).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetProperties {
     pub width: Option<usize>,
     pub stdout_is_terminal: bool,
@@ -31,12 +29,15 @@ pub struct TargetProperties {
     pub stderr_color_capability: bool,
     pub color_scheme: ColorMode,
     pub icon_mode: IconMode,
-    // Not a detected terminal fact: `detect` defaults this to `Narrow`, and
-    // `App::run` overwrites it with the application's configured policy.
-    pub ambiguous_width: AmbiguousWidth,
+    // Not a detected fact: `None` leaves the choice to whoever renders.
+    pub width_policy: Option<crate::WidthCalculator>,
 }
 
 impl TargetProperties {
+    pub fn width_policy_or_default(&self) -> crate::WidthCalculator {
+        self.width_policy.clone().unwrap_or_default()
+    }
+
     pub fn detect() -> Self {
         Self {
             width: probe_terminal_width(),
@@ -46,7 +47,7 @@ impl TargetProperties {
             stderr_color_capability: probe_stderr_color_capability(),
             color_scheme: probe_color_mode(),
             icon_mode: probe_icon_mode(),
-            ambiguous_width: AmbiguousWidth::Narrow,
+            width_policy: None,
         }
     }
 }
@@ -75,8 +76,6 @@ pub struct RenderRequest {
     pub registry: Option<Rc<TemplateRegistry>>,
     pub context_registry: Option<ContextRegistry>,
     pub csv_projection: Option<CsvProjection>,
-    // The reserved `standout.ambiguous_width` key is owned by
-    // `TargetProperties::ambiguous_width` and is not copied from here.
     pub extras: HashMap<String, String>,
     pub warnings: Option<crate::warnings::WarningBuffer>,
 }
@@ -237,23 +236,16 @@ pub(crate) fn convenience_request(
     }
 }
 
-// Ambiguous-width on `TargetProperties` wins over a reserved extra of the
-// same name so width stays a destination fact, not a leftover context key.
 fn render_context_from_request(request: &RenderRequest) -> RenderContext<'_> {
-    let mut ctx = RenderContext::with_ambiguous_width(
+    let mut ctx = RenderContext::with_policy(
         request.format,
         resolve_style_mode(request.format, request.color_policy, &request.target),
         request.target.width,
-        request.target.ambiguous_width,
+        request.target.width_policy_or_default(),
         &request.theme,
         &request.data,
     );
-    for (key, value) in &request.extras {
-        if key == "standout.ambiguous_width" {
-            continue;
-        }
-        ctx.extras.insert(key.clone(), value.clone());
-    }
+    ctx.extras = request.extras.clone();
     ctx.warnings = request.warnings.clone();
     ctx
 }
@@ -274,7 +266,7 @@ mod tests {
             stderr_color_capability: true,
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::Classic,
-            ambiguous_width: AmbiguousWidth::Narrow,
+            width_policy: None,
         }
     }
 
@@ -304,15 +296,28 @@ mod tests {
     }
 
     #[test]
-    fn target_properties_is_copy() {
-        let props = sample_target();
-        let copied = assert_copy(props);
-        let also = props;
-        assert_eq!(copied, also);
-        assert_eq!(copied.width, Some(80));
-        assert_eq!(copied.color_scheme, ColorMode::Dark);
-        assert_eq!(copied.icon_mode, IconMode::Classic);
-        assert_eq!(copied.ambiguous_width, AmbiguousWidth::Narrow);
+    fn a_target_leaves_the_width_policy_unset_until_someone_chooses_one() {
+        assert_eq!(TargetProperties::detect().width_policy, None);
+
+        let mut target = sample_target();
+        assert_eq!(target.width_policy_or_default(), Default::default());
+        let chosen = crate::WidthCalculator::new(crate::AmbiguousWidth::Wide)
+            .with_glyph_widths(crate::GlyphWidths::new([("⏲", 2)]).unwrap());
+        target.width_policy = Some(chosen.clone());
+        assert_eq!(target.width_policy_or_default(), chosen);
+    }
+
+    #[test]
+    #[serial]
+    fn a_request_renders_with_its_targets_width_policy() {
+        let mut request = sample_request();
+        request.template = TemplateRef::Inline("{{ '≈⏲' | display_width }}".to_string());
+        assert_eq!(render_request(&request).unwrap(), "2");
+        request.target.width_policy = Some(
+            crate::WidthCalculator::new(crate::AmbiguousWidth::Wide)
+                .with_glyph_widths(crate::GlyphWidths::new([("⏲", 2)]).unwrap()),
+        );
+        assert_eq!(render_request(&request).unwrap(), "4");
     }
 
     #[test]
@@ -573,12 +578,19 @@ mod tests {
         }
 
         impl TemplateEngine for CountingEngine {
-            fn render_template(
+            fn render_template_with_render_widths(
                 &self,
                 template: &str,
                 data: &standout_types::RenderData,
+                terminal_width: Option<usize>,
+                policy: &crate::WidthCalculator,
             ) -> Result<String, RenderError> {
-                self.inner.render_template(template, data)
+                self.inner.render_template_with_render_widths(
+                    template,
+                    data,
+                    terminal_width,
+                    policy,
+                )
             }
 
             fn add_template(&mut self, name: &str, source: &str) -> Result<(), RenderError> {
@@ -586,25 +598,36 @@ mod tests {
                 self.inner.add_template(name, source)
             }
 
-            fn render_named(
+            fn render_named_with_render_widths(
                 &self,
                 name: &str,
                 data: &standout_types::RenderData,
+                terminal_width: Option<usize>,
+                policy: &crate::WidthCalculator,
             ) -> Result<String, RenderError> {
-                self.inner.render_named(name, data)
+                self.inner
+                    .render_named_with_render_widths(name, data, terminal_width, policy)
             }
 
             fn has_template(&self, name: &str) -> bool {
                 self.inner.has_template(name)
             }
 
-            fn render_with_context(
+            fn render_with_context_and_render_widths(
                 &self,
                 template: &str,
                 data: &standout_types::RenderData,
                 context: HashMap<String, standout_types::RenderData>,
+                terminal_width: Option<usize>,
+                policy: &crate::WidthCalculator,
             ) -> Result<String, RenderError> {
-                self.inner.render_with_context(template, data, context)
+                self.inner.render_with_context_and_render_widths(
+                    template,
+                    data,
+                    context,
+                    terminal_width,
+                    policy,
+                )
             }
 
             fn supports_includes(&self) -> bool {
@@ -876,7 +899,7 @@ mod tests {
                 stderr_color_capability: true,
                 color_scheme: ColorMode::Dark,
                 icon_mode: IconMode::Classic,
-                ambiguous_width: AmbiguousWidth::Narrow,
+                width_policy: None,
             },
             engine: crate::default_template_engine(),
             registry: None,

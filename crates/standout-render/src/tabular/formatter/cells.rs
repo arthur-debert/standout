@@ -2,14 +2,14 @@ use super::*;
 
 #[cfg(test)]
 fn format_cell(value: &str, width: usize, col: &Column) -> String {
-    format_cell_with_policy(value, width, col, AmbiguousWidth::Narrow)
+    format_cell_with_policy(value, width, col, &WidthCalculator::default())
 }
 
 pub(super) fn format_cell_with_policy(
     value: &str,
     width: usize,
     col: &Column,
-    policy: AmbiguousWidth,
+    policy: &WidthCalculator,
 ) -> String {
     let style_override = if col.style_from_value {
         Some(value)
@@ -28,7 +28,14 @@ fn format_value(
     overflow: &Overflow,
     style: Option<&str>,
 ) -> String {
-    format_value_with_policy(value, width, align, overflow, style, AmbiguousWidth::Narrow)
+    format_value_with_policy(
+        value,
+        width,
+        align,
+        overflow,
+        style,
+        &WidthCalculator::default(),
+    )
 }
 
 pub(super) fn format_value_with_policy(
@@ -37,47 +44,31 @@ pub(super) fn format_value_with_policy(
     align: Align,
     overflow: &Overflow,
     style: Option<&str>,
-    policy: AmbiguousWidth,
+    policy: &WidthCalculator,
 ) -> String {
     if width == 0 {
         return String::new();
     }
 
-    let current_width = visible_width_with_policy(value, policy);
-
-    if current_width > width {
-        let truncated = match overflow {
-            Overflow::Truncate { at, marker } => match at {
-                TruncateAt::End => truncate_visible_end_with_policy(value, width, marker, policy),
-                TruncateAt::Start => {
-                    truncate_visible_start_with_policy(value, width, marker, policy)
-                }
-                TruncateAt::Middle => {
-                    truncate_visible_middle_with_policy(value, width, marker, policy)
-                }
-            },
-            Overflow::Clip => truncate_visible_end_with_policy(value, width, "", policy),
-            Overflow::Expand => {
-                return apply_style(value, style);
-            }
-            Overflow::Wrap { .. } => truncate_visible_end_with_policy(value, width, "…", policy),
-        };
-
-        let padded = pad_visible_value(&truncated, width, align, policy);
-        apply_style(&padded, style)
-    } else {
-        let padded = pad_visible_value(value, width, align, policy);
-        apply_style(&padded, style)
+    if policy.visible_width(value) <= width {
+        return apply_style(&pad_visible_value(value, width, align, policy), style);
     }
+    let truncated = match overflow {
+        Overflow::Truncate { at, marker } => policy.truncate_visible(value, width, marker, *at),
+        Overflow::Clip => policy.truncate_visible(value, width, "", TruncateAt::End),
+        Overflow::Expand => return apply_style(value, style),
+        Overflow::Wrap { .. } => policy.truncate_visible(value, width, "…", TruncateAt::End),
+    };
+    apply_style(&pad_visible_value(&truncated, width, align, policy), style)
 }
 
 pub(super) fn pad_visible_value(
     value: &str,
     width: usize,
     align: Align,
-    policy: AmbiguousWidth,
+    policy: &WidthCalculator,
 ) -> String {
-    let padding = width.saturating_sub(visible_width_with_policy(value, policy));
+    let padding = width.saturating_sub(policy.visible_width(value));
     match align {
         Align::Left => format!("{}{}", value, " ".repeat(padding)),
         Align::Right => format!("{}{}", " ".repeat(padding), value),
@@ -248,7 +239,7 @@ mod tests {
         };
         let result = format_value("[bold]hello[/bold]", 10, Align::Left, &overflow, None);
         assert_eq!(
-            visible_width_with_policy(&result, AmbiguousWidth::Narrow),
+            crate::tabular::visible_width(&result),
             10,
             "visible width should be 10"
         );
@@ -266,7 +257,7 @@ mod tests {
         };
         let result = format_value("[red]hello world[/red]", 8, Align::Left, &overflow, None);
         assert_eq!(
-            visible_width_with_policy(&result, AmbiguousWidth::Narrow),
+            crate::tabular::visible_width(&result),
             8,
             "truncated output should be exactly 8 visible columns"
         );
@@ -288,10 +279,7 @@ mod tests {
         assert_eq!(result.plain_text(), "prefix need…");
         let result = markup(&Value::from(result));
         assert_eq!(result, "prefix [match]need[/match]…");
-        assert_eq!(
-            visible_width_with_policy(&result, AmbiguousWidth::Narrow),
-            12
-        );
+        assert_eq!(crate::tabular::visible_width(&result), 12);
     }
 
     #[test]
@@ -301,10 +289,7 @@ mod tests {
             marker: "…".to_string(),
         };
         let result = format_value("[dim]hi[/dim]", 6, Align::Right, &overflow, None);
-        assert_eq!(
-            visible_width_with_policy(&result, AmbiguousWidth::Narrow),
-            6
-        );
+        assert_eq!(crate::tabular::visible_width(&result), 6);
         assert!(result.contains("[dim]hi[/dim]"));
         assert!(result.starts_with("    "));
     }
@@ -316,10 +301,7 @@ mod tests {
             marker: "…".to_string(),
         };
         let result = format_value("[dim]ok[/dim]", 8, Align::Left, &overflow, Some("green"));
-        assert_eq!(
-            visible_width_with_policy(&result, AmbiguousWidth::Narrow),
-            8
-        );
+        assert_eq!(crate::tabular::visible_width(&result), 8);
         assert!(result.starts_with("[green]"));
         assert!(result.ends_with("[/green]"));
     }

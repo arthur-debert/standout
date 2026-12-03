@@ -243,7 +243,7 @@ fn framework_warnings_land_on_stderr_and_defeat_the_silent_assertion() {
 #[test]
 #[serial]
 fn warning_block_uses_the_app_theme_not_theme_default() {
-    use standout::{AmbiguousWidth, ColorMode, IconMode, TargetProperties};
+    use standout::{ColorMode, IconMode, TargetProperties};
     use standout_render::warnings::{
         render_block_for_target, WARNING_BANNER_STYLE, WARNING_ITEM_STYLE,
     };
@@ -278,9 +278,10 @@ fn warning_block_uses_the_app_theme_not_theme_default() {
         stderr_color_capability: true,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
+        width_policy: None,
     };
-    let expected = render_block_for_target(&theme, ColorPolicy::Auto, target, result.warnings());
+    let expected =
+        render_block_for_target(&theme, ColorPolicy::Auto, target.clone(), result.warnings());
     assert_eq!(
         result.stderr(),
         expected,
