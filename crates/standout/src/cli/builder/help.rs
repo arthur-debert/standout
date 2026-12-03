@@ -124,16 +124,6 @@ impl App {
         })
     }
 
-    fn help_target_properties(
-        &self,
-        target: Option<crate::TargetProperties>,
-    ) -> crate::TargetProperties {
-        let mut target = target.unwrap_or_else(crate::TargetProperties::detect);
-        target.ambiguous_width = self.ambiguous_width;
-        target.glyph_widths = self.glyph_widths;
-        target
-    }
-
     fn help_theme(&self) -> Theme {
         self.theme.clone()
     }
@@ -198,7 +188,7 @@ impl App {
         warnings: Option<standout_render::warnings::WarningBuffer>,
     ) -> HelpDisplay {
         let format = self.extract_output_mode(matches);
-        let target = self.help_target_properties(target);
+        let target = target.unwrap_or_else(|| self.process_edge_target());
         let config = HelpConfig {
             command_groups: self.help_command_groups.clone(),
             length: HelpLength::Long,
@@ -299,7 +289,7 @@ impl App {
     ) -> HelpDisplay {
         let request = Self::help_request(cmd, args);
         let format = self.extract_output_mode_from_unparsed(args);
-        let target = self.help_target_properties(target);
+        let target = target.unwrap_or_else(|| self.process_edge_target());
         let config = HelpConfig {
             command_groups: self.help_command_groups.clone(),
             length: request.length,

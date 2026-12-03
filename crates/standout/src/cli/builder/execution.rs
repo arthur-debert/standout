@@ -104,9 +104,7 @@ impl App {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
-        let mut target = TargetProperties::detect();
-        target.ambiguous_width = self.ambiguous_width;
-        target.glyph_widths = self.glyph_widths;
+        let target = self.process_edge_target();
         let sources = InputSources::from_process();
         let sink = StreamSink::process_stdout();
         let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();

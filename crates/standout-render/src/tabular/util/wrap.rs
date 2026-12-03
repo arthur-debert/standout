@@ -23,16 +23,33 @@ pub fn wrap_indent_with_policy(
     policy: impl Into<crate::WidthCalculator>,
 ) -> Vec<String> {
     let visible = console::strip_ansi_codes(s);
-    wrap_ranges(&visible, width, indent, policy.into(), |range| {
-        if visible.len() == s.len() {
-            return s[range].to_owned();
-        }
-        let start = raw_offset(s, range.start, false);
+    if visible.len() == s.len() {
+        return wrap_ranges(s, width, indent, policy.into(), |range| s[range].to_owned());
+    }
+    let mut consumed = 0;
+    let mut visible_end = 0;
+    let mut lines = wrap_ranges(&visible, width, indent, policy.into(), |range| {
+        let start = consumed + raw_offset(&s[consumed..], range.start - visible_end, false);
         let word_end =
             range.end == visible.len() || visible[range.end..].starts_with(char::is_whitespace);
-        let end = raw_offset(s, range.end, word_end);
-        s[start..end].to_owned()
-    })
+        let end = start + raw_offset(&s[start..], range.len(), word_end);
+        let mut fragment = String::new();
+        append_controls(&s[consumed..start], &mut fragment);
+        fragment.push_str(&s[start..end]);
+        consumed = end;
+        visible_end = range.end;
+        fragment
+    });
+    if let Some(last) = lines.last_mut() {
+        append_controls(&s[consumed..], last);
+    }
+    lines
+}
+
+fn append_controls(source: &str, output: &mut String) {
+    for unit in standout_bbparser::ansi::ansi_units(source).filter(|unit| unit.is_escape) {
+        output.push_str(unit.text);
+    }
 }
 
 fn raw_offset(s: &str, mut visible_offset: usize, include_escapes: bool) -> usize {
@@ -55,7 +72,7 @@ pub(super) fn wrap_ranges(
     width: usize,
     indent: usize,
     calculator: WidthCalculator,
-    select: impl Fn(std::ops::Range<usize>) -> String,
+    mut select: impl FnMut(std::ops::Range<usize>) -> String,
 ) -> Vec<String> {
     use unicode_segmentation::UnicodeSegmentation;
     let mut words = Vec::new();
@@ -158,6 +175,24 @@ mod tests {
         assert_eq!(
             wrap("\u{1b}[31malpha beta gamma delta\u{1b}[0m", 11),
             ["\u{1b}[31malpha beta", "gamma delta\u{1b}[0m"]
+        );
+    }
+
+    #[test]
+    fn trimming_and_collapsing_whitespace_keeps_ansi_controls_in_order() {
+        let red = "\x1b[31m";
+        let reset = "\x1b[0m";
+        assert_eq!(
+            wrap(&format!("{red}hello {reset}"), 20),
+            [format!("{red}hello{reset}")]
+        );
+        assert_eq!(
+            wrap(&format!("{red}  hello{reset}"), 20),
+            [format!("{red}hello{reset}")]
+        );
+        assert_eq!(
+            wrap(&format!("hi   {red}  red  {reset}"), 4),
+            ["hi".to_owned(), format!("{red}red{reset}")]
         );
     }
 
