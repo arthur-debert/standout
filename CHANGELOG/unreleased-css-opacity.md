@@ -1,0 +1,1 @@
+- CSS `opacity` below `1` or `100%` now renders text with the terminal’s faint attribute.

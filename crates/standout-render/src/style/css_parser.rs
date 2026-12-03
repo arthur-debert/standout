@@ -241,9 +241,13 @@ impl<'i> DeclarationParser<'i> for StyleDeclarationParser {
                 }
             }
             "dim" => {
-                if parse_bool_or_flag(input)? {
-                    attrs.dim = Some(true);
-                }
+                attrs.dim = Some(parse_bool_or_flag(input)?);
+            }
+            "opacity" => {
+                let opacity = input
+                    .try_parse(Parser::expect_number)
+                    .or_else(|_| input.expect_percentage())?;
+                attrs.dim = Some(opacity < 1.0);
             }
             "italic" => {
                 if parse_bool_or_flag(input)? {
@@ -363,9 +367,10 @@ fn parse_color<'i, 't>(input: &mut Parser<'i, 't>) -> Result<ColorDef, ParseErro
 }
 
 fn parse_bool_or_flag<'i, 't>(input: &mut Parser<'i, 't>) -> Result<bool, ParseError<'i, ()>> {
-    match input.expect_ident() {
-        Ok(val) => Ok(val.as_ref() == "true"),
-        Err(_) => Err(input.new_custom_error::<(), ()>(())),
+    match input.expect_ident()?.as_ref() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(input.new_custom_error(())),
     }
 }
 
@@ -454,6 +459,28 @@ mod tests {
         assert!(out.contains("\x1b[7m"));
         assert!(out.contains("\x1b[8m"));
         assert!(out.contains("\x1b[9m"));
+    }
+
+    #[test]
+    fn opacity_controls_the_faint_ansi_attribute() {
+        for (declarations, dim) in [
+            ("opacity: 0.6", true),
+            ("opacity: 50%", true),
+            ("opacity: 0", true),
+            ("opacity: 1", false),
+            ("opacity: 0.5; opacity: 100%", false),
+            ("opacity: 1; dim: true", true),
+            ("opacity: 0.6; dim: false", false),
+            ("opacity: 0.5; opacity: invalid", true),
+            ("opacity: 0.5; dim: invalid", true),
+            ("opacity: 1; opacity: 50px", false),
+        ] {
+            let css = format!(".hint {{ {declarations}; }}");
+            let variants = parse_css(&css, None).unwrap();
+            let style = variants.base()["hint"].clone().force_styling(true);
+            let output = style.apply_to("hint").to_string();
+            assert_eq!(output.contains("\x1b[2m"), dim, "{css} rendered {output:?}");
+        }
     }
 
     #[test]
