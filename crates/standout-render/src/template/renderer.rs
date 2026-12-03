@@ -12,9 +12,9 @@ use crate::error::RenderError;
 use crate::output::Representation;
 use crate::request::{render_request, SharedTemplateEngine, TargetProperties, TemplateRef};
 use crate::theme::Theme;
-use crate::AmbiguousWidth;
 use crate::ColorPolicy;
 use crate::EmbeddedTemplates;
+use crate::{AmbiguousWidth, GlyphWidths, WidthCalculator};
 
 pub struct Renderer {
     engine: SharedTemplateEngine,
@@ -24,8 +24,7 @@ pub struct Renderer {
     theme: Theme,
     representation: Representation,
     color_policy: ColorPolicy,
-    ambiguous_width: AmbiguousWidth,
-    glyph_widths: crate::GlyphWidths,
+    width_policy: WidthCalculator,
     icon_mode: Option<crate::IconMode>,
     color_scheme: Option<crate::ColorMode>,
 }
@@ -56,24 +55,28 @@ impl Renderer {
             theme,
             representation,
             color_policy: ColorPolicy::Auto,
-            ambiguous_width: AmbiguousWidth::Narrow,
-            glyph_widths: Default::default(),
+            width_policy: WidthCalculator::default(),
             icon_mode: None,
             color_scheme: None,
         })
     }
 
-    pub fn with_glyph_widths(mut self, widths: crate::GlyphWidths) -> Self {
-        self.glyph_widths = widths;
+    pub fn set_glyph_widths(&mut self, glyph_widths: GlyphWidths) {
+        self.width_policy = std::mem::take(&mut self.width_policy).with_glyph_widths(glyph_widths);
+    }
+
+    pub fn with_glyph_widths(mut self, glyph_widths: GlyphWidths) -> Self {
+        self.set_glyph_widths(glyph_widths);
         self
     }
 
-    pub fn set_ambiguous_width(&mut self, policy: AmbiguousWidth) {
-        self.ambiguous_width = policy;
+    pub fn set_ambiguous_width(&mut self, ambiguous_width: AmbiguousWidth) {
+        self.width_policy =
+            std::mem::take(&mut self.width_policy).with_ambiguous_width(ambiguous_width);
     }
 
-    pub fn with_ambiguous_width(mut self, policy: AmbiguousWidth) -> Self {
-        self.set_ambiguous_width(policy);
+    pub fn with_ambiguous_width(mut self, ambiguous_width: AmbiguousWidth) -> Self {
+        self.set_ambiguous_width(ambiguous_width);
         self
     }
 
@@ -197,8 +200,7 @@ impl Renderer {
         }
 
         let mut target = TargetProperties::detect();
-        target.ambiguous_width = self.ambiguous_width;
-        target.glyph_widths = self.glyph_widths;
+        target.width_policy = Some(self.width_policy.clone());
         if let Some(icon_mode) = self.icon_mode {
             target.icon_mode = icon_mode;
         }
@@ -594,18 +596,22 @@ mod tests {
                 self.templates.contains_key(name)
             }
 
-            fn render_template(
+            fn render_template_with_render_widths(
                 &self,
                 source: &str,
                 data: &standout_types::RenderData,
+                _terminal_width: Option<usize>,
+                _policy: &WidthCalculator,
             ) -> Result<String, RenderError> {
                 Ok(format!("Mock Render: {} data={}", source, data))
             }
 
-            fn render_named(
+            fn render_named_with_render_widths(
                 &self,
                 name: &str,
                 data: &standout_types::RenderData,
+                _terminal_width: Option<usize>,
+                _policy: &WidthCalculator,
             ) -> Result<String, RenderError> {
                 if let Some(src) = self.templates.get(name) {
                     Ok(format!("Mock Named: {} data={}", src, data))
@@ -614,11 +620,13 @@ mod tests {
                 }
             }
 
-            fn render_with_context(
+            fn render_with_context_and_render_widths(
                 &self,
                 template: &str,
                 data: &standout_types::RenderData,
                 _context: HashMap<String, standout_types::RenderData>,
+                _terminal_width: Option<usize>,
+                _policy: &WidthCalculator,
             ) -> Result<String, RenderError> {
                 self.render_template(template, data)
             }
@@ -761,7 +769,7 @@ mod tests {
         let mut renderer = Renderer::with_output(Theme::new(), Representation::Human)
             .unwrap()
             .with_color_policy(ColorPolicy::Never)
-            .with_glyph_widths(crate::GlyphWidths::new(&[("⏲", 2)]).unwrap());
+            .with_glyph_widths(GlyphWidths::new([("⏲", 2)]).unwrap());
         let template = concat!(
             "{% set cell = msg | style_as('tone') %}",
             "{{ cell | display_width }}|{{ cell | pad_right(5) }}|",
@@ -805,5 +813,25 @@ mod tests {
             wide.render("width", &crate::test_data!({})).unwrap(),
             "5|↦≈Δ  "
         );
+    }
+
+    #[test]
+    fn the_two_width_settings_are_set_independently_in_either_order() {
+        let template = "{{ '≈⏲' | display_width }}";
+        let glyphs = || GlyphWidths::new([("⏲", 2)]).unwrap();
+        let mut built = Renderer::with_output(Theme::new(), Representation::Human)
+            .unwrap()
+            .with_glyph_widths(glyphs())
+            .with_ambiguous_width(AmbiguousWidth::Wide);
+        let mut set = Renderer::with_output(Theme::new(), Representation::Human).unwrap();
+        set.set_ambiguous_width(AmbiguousWidth::Wide);
+        set.set_glyph_widths(glyphs());
+        for renderer in [&mut built, &mut set] {
+            renderer.add_template("width", template).unwrap();
+            assert_eq!(
+                renderer.render("width", &crate::test_data!({})).unwrap(),
+                "4"
+            );
+        }
     }
 }

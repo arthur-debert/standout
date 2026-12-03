@@ -103,7 +103,7 @@ The harness doesn't invent new mechanisms; it wires together seams that Standout
 
 ### `TargetProperties` (standout-render)
 
-Detection is [`TargetProperties::detect()`](https://docs.rs/standout-render/latest/standout_render/struct.TargetProperties.html#method.detect) at the crate edge. Convenience wrappers and `App::run` call it there, then pass the result into `render_request`. Tests do not call `detect()`; they construct `TargetProperties` or inject facts through `TestHarness` (`terminal_width`, the four per-stream terminal and color-capability setters or the `color_capable_terminal()` convenience, `color`, `color_scheme`, `icon_mode`, `ambiguous_width`). Unset facts take fixed defaults — `width: None`, `ColorMode::Dark`, `IconMode::Classic`, `AmbiguousWidth::Narrow` — so `$COLUMNS`, `$NERD_FONT`, and the OS appearance setting cannot change an in-process run.
+Detection is [`TargetProperties::detect()`](https://docs.rs/standout-render/latest/standout_render/struct.TargetProperties.html#method.detect) at the crate edge. Convenience wrappers and `App::run` call it there, then pass the result into `render_request`. Tests do not call `detect()`; they construct `TargetProperties` or inject facts through `TestHarness` (`terminal_width`, the four per-stream terminal and color-capability setters or the `color_capable_terminal()` convenience, `color`, `color_scheme`, `icon_mode`, `ambiguous_width`, `glyph_widths`). Unset facts take fixed defaults — `width: None`, `ColorMode::Dark`, `IconMode::Classic` — so `$COLUMNS`, `$NERD_FONT`, and the OS appearance setting cannot change an in-process run. The width policy is not a detected fact: unset, a run measures with the policy the app was built with, and `ambiguous_width` or `glyph_widths` each replace that one setting for the run.
 
 There is no TTY detector ([ADR-0022](../adr/0022-delete-the-in-process-tty-seam.md)): terminal-dependent behavior is tested against a real process via `TestHarness::run_process`.
 
@@ -216,8 +216,9 @@ fn list_snapshot() {
 
 Use `TestHarness::ambiguous_width(AmbiguousWidth::Narrow)` and
 `AmbiguousWidth::Wide` to assert the same rendering fixture under both explicit
-policies. The override crosses the same App/Renderer width seam as production
-configuration and is restored when the `TestResult` drops.
+policies, and `TestHarness::glyph_widths` to replace the app's glyph table. An
+override travels on the run's `TargetProperties`, the same seam a production
+caller uses, so nothing needs restoring afterwards.
 
 ### Asserting JSON shape
 

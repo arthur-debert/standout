@@ -112,7 +112,7 @@ impl App {
         let result = self.run_recording(
             cmd,
             &args,
-            file_destination(target, output_file.is_some()),
+            file_destination(target.clone(), output_file.is_some()),
             ColorPolicy::Auto,
             sources,
             sink.clone(),
@@ -336,6 +336,7 @@ impl App {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
+        let target = self.with_width_policy(target);
         self.collect_run_warnings(&recorder, |warnings| {
             self.dispatch_from_with_target(
                 cmd,

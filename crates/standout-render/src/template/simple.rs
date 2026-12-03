@@ -144,10 +144,12 @@ impl Default for SimpleEngine {
 }
 
 impl TemplateEngine for SimpleEngine {
-    fn render_template(
+    fn render_template_with_render_widths(
         &self,
         template: &str,
         data: &standout_types::RenderData,
+        _terminal_width: Option<usize>,
+        _policy: &crate::WidthCalculator,
     ) -> Result<String, RenderError> {
         self.render_impl(template, data, None)
     }
@@ -157,10 +159,12 @@ impl TemplateEngine for SimpleEngine {
         Ok(())
     }
 
-    fn render_named(
+    fn render_named_with_render_widths(
         &self,
         name: &str,
         data: &standout_types::RenderData,
+        _terminal_width: Option<usize>,
+        _policy: &crate::WidthCalculator,
     ) -> Result<String, RenderError> {
         let template = self
             .templates
@@ -173,11 +177,13 @@ impl TemplateEngine for SimpleEngine {
         self.templates.contains_key(name)
     }
 
-    fn render_with_context(
+    fn render_with_context_and_render_widths(
         &self,
         template: &str,
         data: &standout_types::RenderData,
         context: HashMap<String, standout_types::RenderData>,
+        _terminal_width: Option<usize>,
+        _policy: &crate::WidthCalculator,
     ) -> Result<String, RenderError> {
         self.render_impl(template, data, Some(&context))
     }

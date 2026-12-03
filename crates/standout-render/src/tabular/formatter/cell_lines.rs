@@ -28,7 +28,7 @@ impl CellOutput {
         index: usize,
         width: usize,
         align: Align,
-        policy: impl Into<crate::WidthCalculator>,
+        policy: impl Into<WidthCalculator>,
     ) -> String {
         let content = match self {
             CellOutput::Single(s) if index == 0 => s.as_str(),
@@ -36,25 +36,7 @@ impl CellOutput {
             _ => "",
         };
 
-        let content_width = visible_width_with_policy(content, policy);
-        if content_width >= width {
-            return content.to_string();
-        }
-        let padding = width - content_width;
-        match align {
-            Align::Left => format!("{}{}", content, " ".repeat(padding)),
-            Align::Right => format!("{}{}", " ".repeat(padding), content),
-            Align::Center => {
-                let left_pad = padding / 2;
-                let right_pad = padding - left_pad;
-                format!(
-                    "{}{}{}",
-                    " ".repeat(left_pad),
-                    content,
-                    " ".repeat(right_pad)
-                )
-            }
-        }
+        pad_visible_value(content, width, align, &policy.into())
     }
 
     pub fn to_single(&self) -> String {
@@ -67,59 +49,39 @@ impl CellOutput {
 
 #[cfg(test)]
 fn format_cell_lines(value: &str, width: usize, col: &Column) -> CellOutput {
-    format_cell_lines_with_policy(value, width, col, AmbiguousWidth::Narrow)
+    format_cell_lines_with_policy(value, width, col, &WidthCalculator::default())
 }
 
 pub(super) fn format_cell_lines_with_policy(
     value: &str,
     width: usize,
     col: &Column,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: &WidthCalculator,
 ) -> CellOutput {
-    let policy: crate::WidthCalculator = policy.into();
     if width == 0 {
         return CellOutput::Single(String::new());
     }
 
-    let current_width = visible_width_with_policy(value, policy);
-
+    let Overflow::Wrap { indent } = &col.overflow else {
+        return CellOutput::Single(format_cell_with_policy(value, width, col, policy));
+    };
     let style = if col.style_from_value {
         Some(value)
     } else {
         col.style.as_deref()
     };
-
-    match &col.overflow {
-        Overflow::Wrap { indent } => {
-            if current_width <= width {
-                let padding = width - current_width;
-                let padded = match col.align {
-                    Align::Left => format!("{}{}", value, " ".repeat(padding)),
-                    Align::Right => format!("{}{}", " ".repeat(padding), value),
-                    Align::Center => {
-                        let left_pad = padding / 2;
-                        let right_pad = padding - left_pad;
-                        format!("{}{}{}", " ".repeat(left_pad), value, " ".repeat(right_pad))
-                    }
-                };
-                CellOutput::Single(apply_style(&padded, style))
-            } else {
-                let wrapped = wrap_visible_indent_with_policy(value, width, *indent, policy);
-                let padded: Vec<String> = wrapped
-                    .into_iter()
-                    .map(|line| {
-                        let padded_line = pad_visible_value(&line, width, col.align, policy);
-                        apply_style(&padded_line, style)
-                    })
-                    .collect();
-                if padded.len() == 1 {
-                    CellOutput::Single(padded.into_iter().next().unwrap())
-                } else {
-                    CellOutput::Multi(padded)
-                }
-            }
-        }
-        _ => CellOutput::Single(format_cell_with_policy(value, width, col, policy)),
+    let pad = |line: &str| apply_style(&pad_visible_value(line, width, col.align, policy), style);
+    if policy.visible_width(value) <= width {
+        return CellOutput::Single(pad(value));
+    }
+    let mut lines: Vec<String> = wrap_visible_indent_with_policy(value, width, *indent, policy)
+        .iter()
+        .map(|line| pad(line))
+        .collect();
+    if lines.len() == 1 {
+        CellOutput::Single(lines.remove(0))
+    } else {
+        CellOutput::Multi(lines)
     }
 }
 
@@ -230,16 +192,16 @@ mod tests {
                 );
                 for line in &lines {
                     assert!(
-                        visible_width_with_policy(line, AmbiguousWidth::Narrow) <= 10,
+                        crate::tabular::visible_width(line) <= 10,
                         "wrapped line '{}' exceeds column width (visible: {})",
                         line,
-                        visible_width_with_policy(line, AmbiguousWidth::Narrow)
+                        crate::tabular::visible_width(line)
                     );
                 }
             }
             CellOutput::Single(s) => {
                 assert!(
-                    visible_width_with_policy(&s, AmbiguousWidth::Narrow) <= 10,
+                    crate::tabular::visible_width(&s) <= 10,
                     "single line should fit"
                 );
             }
@@ -256,7 +218,7 @@ mod tests {
                     s.contains("[bold]hi[/bold]"),
                     "tags should be preserved when content fits"
                 );
-                assert_eq!(visible_width_with_policy(&s, AmbiguousWidth::Narrow), 10);
+                assert_eq!(crate::tabular::visible_width(&s), 10);
             }
             _ => panic!("expected Single output"),
         }
@@ -267,7 +229,7 @@ mod tests {
         let output = CellOutput::Single("[green]ok[/green]".to_string());
         let line = output.line(0, 8, Align::Left);
         assert_eq!(
-            visible_width_with_policy(&line, AmbiguousWidth::Narrow),
+            crate::tabular::visible_width(&line),
             8,
             "CellOutput::line should pad to correct visible width"
         );

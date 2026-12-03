@@ -197,10 +197,7 @@ fn filter_col_bbcode_no_truncation() {
     assert!(result.contains("-0"));
     assert!(result.contains("[additions]"));
     assert!(result.contains("[/deletions]"));
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        16
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 16);
 }
 
 #[test]
@@ -214,10 +211,7 @@ fn filter_col_bbcode_padding_left_align() {
             .unwrap();
     assert!(result.contains("[bold]hi[/bold]"));
     assert_eq!(result, "[bold]hi[/bold]        ");
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        10
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 10);
 }
 
 #[test]
@@ -244,10 +238,7 @@ fn filter_col_bbcode_truncation() {
             .unwrap()
             .render(context!(value => Value::from(crate::FormattedText::text("hello world").styled("bold").unwrap())))
             .unwrap();
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        5
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 5);
     assert_eq!(result, "[bold]hell[/bold]…");
 }
 
@@ -262,10 +253,7 @@ fn filter_col_pads_after_wide_styled_truncation() {
             .unwrap();
 
     assert_eq!(result, "[match]日[/match]… ");
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        4
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 4);
 }
 
 #[test]
@@ -318,10 +306,7 @@ fn filter_pad_right_bbcode() {
             .render(context!(value => Value::from(crate::FormattedText::text("hi").styled("bold").unwrap())))
             .unwrap();
     assert!(result.contains("[bold]hi[/bold]"));
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        8
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 8);
 }
 
 #[test]
@@ -335,10 +320,7 @@ fn filter_pad_center_bbcode() {
             .render(context!(value => Value::from(crate::FormattedText::text("hi").styled("bold").unwrap())))
             .unwrap();
     assert!(result.contains("[bold]hi[/bold]"));
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        8
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 8);
 }
 
 #[test]
@@ -351,9 +333,6 @@ fn filter_truncate_at_bbcode() {
             .unwrap()
             .render(context!(value => Value::from(crate::FormattedText::text("hello world").styled("bold").unwrap())))
             .unwrap();
-    assert_eq!(
-        visible_width_with_policy(&result, crate::AmbiguousWidth::Narrow),
-        8
-    );
+    assert_eq!(crate::tabular::visible_width(&result), 8);
     assert_eq!(result, "[bold]hello w[/bold]…");
 }

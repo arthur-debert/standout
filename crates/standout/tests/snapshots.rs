@@ -5,9 +5,7 @@ use standout::cli::FnHandler;
 use standout::cli::{App, Output};
 use standout::ColorPolicy;
 use standout::EmbeddedTemplates;
-use standout::{
-    AmbiguousWidth, ColorMode, IconMode, InputSources, Representation, TargetProperties,
-};
+use standout::{ColorMode, IconMode, InputSources, Representation, TargetProperties};
 
 const TEMPLATES: &[(&str, &str)] = &[("list", "Items: {{ items }}\nCount: {{ count }}")];
 
@@ -114,7 +112,6 @@ fn snapshot_target() -> TargetProperties {
         stderr_color_capability: false,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     }
 }

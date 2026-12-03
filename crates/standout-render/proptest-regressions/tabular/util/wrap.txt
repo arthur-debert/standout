@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 07215151b72d655872275b49b1082914d6ac2253aed599b9b07d7d89a48a4e18 # shrinks to text = "≈≈≈", width = 5, indent = 4, policy = WidthCalculator { ambiguous_width: Narrow, glyph_widths: GlyphWidths([("⏲", 2), ("👩\u{200d}💻", 1), ("≈", 2)]) }

@@ -201,8 +201,7 @@ impl AppBuilder {
             help_command_groups: self.help_command_groups,
             help_handling: self.help_handling,
             help_word: self.help_word,
-            ambiguous_width: self.ambiguous_width,
-            glyph_widths: self.glyph_widths,
+            width_policy: self.width_policy,
             version: self.version,
             startup_warnings: self.startup_warnings,
             strict_style_tags: self.strict_style_tags

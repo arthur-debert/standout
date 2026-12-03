@@ -119,14 +119,14 @@ impl BorderChars {
 
 impl Table {
     pub(super) fn rebuild_formatter(&mut self) {
-        let policy = self.formatter.calculator();
+        let policy = self.formatter.width_policy().clone();
         let mut formatter_width = self.requested_width;
 
         let vertical = self.border.chars().vertical;
         let vertical_width = policy.char_width(vertical);
         let custom_vertical =
-            vertical_width != crate::WidthCalculator::new(policy.policy()).char_width(vertical);
-        let wide_border = policy.policy() == AmbiguousWidth::Wide
+            vertical_width != WidthCalculator::new(policy.ambiguous_width()).char_width(vertical);
+        let wide_border = policy.ambiguous_width() == AmbiguousWidth::Wide
             && !matches!(self.border, BorderStyle::Ascii | BorderStyle::None);
         if self.border != BorderStyle::None && (wide_border || custom_vertical) {
             formatter_width = formatter_width.saturating_sub(vertical_width * 2);
@@ -136,20 +136,29 @@ impl Table {
             Some(measured) => {
                 let resolved =
                     self.spec
-                        .resolve_prepared_widths_measured(formatter_width, measured, policy);
+                        .resolve_prepared_widths_measured(formatter_width, measured, &policy);
                 TabularFormatter::from_prepared_resolved(
                     &self.spec,
                     resolved,
                     formatter_width,
-                    policy,
+                    &policy,
                 )
             }
-            None => TabularFormatter::from_prepared_spec(&self.spec, formatter_width, policy),
+            None => TabularFormatter::from_prepared_spec(&self.spec, formatter_width, &policy),
         };
-        if (policy.policy() == AmbiguousWidth::Wide || custom_vertical)
+        if (policy.ambiguous_width() == AmbiguousWidth::Wide || custom_vertical)
             && self.border != BorderStyle::None
         {
             self.formatter.limit_to_width(formatter_width);
+            // The requested width is a hard maximum here, so a row that would
+            // need padding to meet its border gives the column up instead.
+            let content = self.formatter.rendered_width();
+            let padding = self.row_padding();
+            if padding > 0 && content + padding > formatter_width {
+                let horizontal = policy.char_width(self.border.chars().horizontal);
+                self.formatter
+                    .limit_to_width(content.saturating_sub(horizontal - padding));
+            }
         }
     }
 
@@ -165,13 +174,30 @@ impl Table {
         self.horizontal_line(LineType::Bottom)
     }
 
+    // A horizontal glyph two columns wide cannot end flush on an odd interior.
+    fn row_padding(&self) -> usize {
+        if self.border == BorderStyle::None {
+            return 0;
+        }
+        let chars = self.border.chars();
+        let policy = self.formatter.width_policy();
+        let horizontal = policy.char_width(chars.horizontal);
+        let interior = (self.formatter.rendered_width() + 2 * policy.char_width(chars.vertical))
+            .saturating_sub(policy.char_width(chars.top_left) + policy.char_width(chars.top_right));
+        match interior.checked_rem(horizontal) {
+            Some(remainder) if remainder > 0 => horizontal - remainder,
+            _ => 0,
+        }
+    }
+
     pub(super) fn wrap_row(&self, content: &str) -> String {
         if self.border == BorderStyle::None {
             return content.to_string();
         }
 
-        let chars = self.border.chars();
-        format!("{}{}{}", chars.vertical, content, chars.vertical)
+        let vertical = self.border.chars().vertical;
+        let padding = " ".repeat(self.row_padding());
+        format!("{vertical}{content}{padding}{vertical}")
     }
 
     fn horizontal_line(&self, line_type: LineType) -> String {
@@ -180,25 +206,25 @@ impl Table {
         }
 
         let chars = self.border.chars();
-        let total_content = self.formatter.rendered_width();
-
         let (left, _joint, right) = match line_type {
             LineType::Top => (chars.top_left, chars.top_t, chars.top_right),
             LineType::Middle => (chars.left_t, chars.cross, chars.right_t),
             LineType::Bottom => (chars.bottom_left, chars.bottom_t, chars.bottom_right),
         };
 
-        let calculator = self.formatter.calculator();
-        let row_width = total_content + 2 * calculator.char_width(chars.vertical);
-        let interior =
-            row_width.saturating_sub(calculator.char_width(left) + calculator.char_width(right));
-        let horizontal_width = calculator.char_width(chars.horizontal);
-        let count = interior.checked_div(horizontal_width).unwrap_or(0);
+        let policy = self.formatter.width_policy();
+        let row_width = self.formatter.rendered_width()
+            + 2 * policy.char_width(chars.vertical)
+            + self.row_padding();
+        let interior = row_width.saturating_sub(policy.char_width(left) + policy.char_width(right));
+        let count = interior
+            .checked_div(policy.char_width(chars.horizontal))
+            .unwrap_or(0);
+        let rest = interior - count * policy.char_width(chars.horizontal);
         format!(
-            "{}{}{}",
-            left,
+            "{left}{}{}{right}",
             std::iter::repeat_n(chars.horizontal, count).collect::<String>(),
-            right
+            " ".repeat(rest),
         )
     }
 }
@@ -382,17 +408,16 @@ mod tests {
             (BorderStyle::Double, '╔'),
             (BorderStyle::Rounded, '╭'),
         ];
-        let calculator = WidthCalculator::new(AmbiguousWidth::Wide);
+        let policy = WidthCalculator::new(AmbiguousWidth::Wide);
 
         for (style, expected_corner) in styles {
             for requested in [20, 21] {
                 let spec = TabularSpec::builder().column(Col::fill()).build();
-                let table = Table::with_ambiguous_width(spec, requested, AmbiguousWidth::Wide)
-                    .border(style);
+                let table = Table::with_policy(spec, requested, AmbiguousWidth::Wide).border(style);
                 let rendered = table.render(&[vec!["≈Δ"]]);
 
                 for line in rendered.lines() {
-                    let width = calculator.visible_width(line);
+                    let width = policy.visible_width(line);
                     assert!(
                         width <= requested,
                         "{style:?} line exceeded {requested}: {line}"
@@ -412,8 +437,79 @@ mod tests {
     }
 
     #[test]
+    fn every_line_of_a_bordered_table_is_equally_wide_under_any_policy() {
+        let glyphs =
+            |entries: &[(&str, u8)]| crate::GlyphWidths::new(entries.iter().copied()).unwrap();
+        let narrow = WidthCalculator::default();
+        let wide = WidthCalculator::new(AmbiguousWidth::Wide);
+        let policies = [
+            (narrow.clone(), false),
+            (wide.clone(), true),
+            (narrow.clone().with_glyph_widths(glyphs(&[("│", 2)])), true),
+            (narrow.clone().with_glyph_widths(glyphs(&[("─", 2)])), false),
+            (
+                narrow
+                    .clone()
+                    .with_glyph_widths(glyphs(&[("─", 2), ("│", 2)])),
+                true,
+            ),
+            (
+                narrow.with_glyph_widths(glyphs(&[("┌", 2), ("┤", 2)])),
+                false,
+            ),
+            (wide.clone().with_glyph_widths(glyphs(&[("─", 1)])), true),
+            (wide.with_glyph_widths(glyphs(&[("│", 1)])), true),
+        ];
+        let specs = [
+            TabularSpec::builder().column(Col::fill()).build(),
+            TabularSpec::builder()
+                .column(Col::fixed(4))
+                .column(Col::fill())
+                .separator(" │ ")
+                .build(),
+            TabularSpec::builder()
+                .column(Col::fixed(3))
+                .column(Col::fixed(4))
+                .separator("  ")
+                .build(),
+        ];
+        for (policy, bounded) in &policies {
+            for spec in &specs {
+                for requested in 12..=25 {
+                    let table = Table::with_policy(spec.clone(), requested, policy)
+                        .border(BorderStyle::Light)
+                        .header(vec!["≈", "Δ⏲"])
+                        .row_separator(true);
+                    let rendered = table.render(&[vec!["≈Δ", "日本語 text"], vec!["a", "b"]]);
+                    let widths: Vec<usize> = rendered
+                        .lines()
+                        .map(|line| policy.visible_width(line))
+                        .collect();
+                    assert!(
+                        widths.len() >= 7 && widths.iter().all(|width| *width == widths[0]),
+                        "{policy:?} at {requested}: {widths:?}\n{rendered}"
+                    );
+                    for border in [
+                        table.top_border(),
+                        table.separator_row(),
+                        table.bottom_border(),
+                    ] {
+                        assert!(!border.contains(' '), "{policy:?} at {requested}: {border}");
+                    }
+                    if *bounded && spec.has_fill_column() {
+                        assert!(
+                            widths[0] <= requested && requested - widths[0] <= 1,
+                            "{policy:?} at {requested}: {widths:?}\n{rendered}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn narrow_unicode_border_layout_remains_compatible() {
-        let calculator = WidthCalculator::new(AmbiguousWidth::Narrow);
+        let policy = WidthCalculator::default();
 
         for style in [
             BorderStyle::Light,
@@ -425,14 +521,12 @@ mod tests {
             let default = Table::new(spec.clone(), 21)
                 .border(style)
                 .render(&[vec!["≈Δ"]]);
-            let explicit = Table::with_ambiguous_width(spec, 21, AmbiguousWidth::Narrow)
+            let explicit = Table::with_policy(spec, 21, AmbiguousWidth::Narrow)
                 .border(style)
                 .render(&[vec!["≈Δ"]]);
 
             assert_eq!(default, explicit);
-            assert!(default
-                .lines()
-                .all(|line| calculator.visible_width(line) == 23));
+            assert!(default.lines().all(|line| policy.visible_width(line) == 23));
         }
     }
 }

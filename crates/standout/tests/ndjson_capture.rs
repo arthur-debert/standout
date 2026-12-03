@@ -6,8 +6,8 @@ use standout::cli::{
 };
 use standout::ColorPolicy;
 use standout::{
-    AmbiguousWidth, ColorMode, EmbeddedTemplates, IconMode, InputSources, Representation,
-    TargetProperties, TemplateRef,
+    ColorMode, EmbeddedTemplates, IconMode, InputSources, Representation, TargetProperties,
+    TemplateRef,
 };
 
 const TEMPLATES: &[(&str, &str)] = &[
@@ -57,8 +57,7 @@ fn target() -> TargetProperties {
         stderr_color_capability: false,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     }
 }
 

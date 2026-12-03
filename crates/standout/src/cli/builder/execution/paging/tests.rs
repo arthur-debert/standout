@@ -40,7 +40,7 @@ fn resolve_run_decides_paging_for_every_entry_point() {
             None,
             ColorPolicy::Auto,
             Representation::Human,
-            target,
+            target.clone(),
         )
         .pager
         .map(|pager| pager.command().to_string())

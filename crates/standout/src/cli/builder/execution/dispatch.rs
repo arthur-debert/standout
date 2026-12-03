@@ -252,7 +252,7 @@ impl App {
                     &mut augmented_cmd,
                     &args,
                     &e,
-                    Some(target),
+                    Some(target.clone()),
                     color_policy,
                     Some(warnings.clone()),
                 ) {
@@ -295,7 +295,7 @@ impl App {
         if let Some(display) = self.intercept_help_word(
             &mut augmented_cmd,
             &matches,
-            Some(target),
+            Some(target.clone()),
             color_policy,
             Some(warnings.clone()),
         ) {

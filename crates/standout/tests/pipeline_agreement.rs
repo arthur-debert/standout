@@ -9,9 +9,8 @@ use standout::cli::{render_help, App, HelpConfig, Output, RenderedOutput};
 use standout::context::{ContextRegistry, RenderContext};
 use standout::RenderData;
 use standout::{
-    render_request, AmbiguousWidth, ColorMode, ColorPolicy, IconMode, InputSources,
-    MiniJinjaEngine, RenderRequest, Representation, SharedTemplateEngine, TargetProperties,
-    TemplateRef, TemplateRegistry, Theme,
+    render_request, ColorMode, ColorPolicy, IconMode, InputSources, MiniJinjaEngine, RenderRequest,
+    Representation, SharedTemplateEngine, TargetProperties, TemplateRef, TemplateRegistry, Theme,
 };
 
 fn capable_target() -> TargetProperties {
@@ -23,8 +22,7 @@ fn capable_target() -> TargetProperties {
         stderr_color_capability: true,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     }
 }
 
@@ -154,7 +152,7 @@ fn dispatch_render_inline_and_render_request_agree_byte_for_byte() {
     let dispatched = app.run_with_color(
         greet_command(),
         ["app", "greet"],
-        target,
+        target.clone(),
         ColorPolicy::Always,
         InputSources::from_process(),
     );
@@ -168,7 +166,7 @@ fn dispatch_render_inline_and_render_request_agree_byte_for_byte() {
             standout::TemplateRef::Inline((COMPOSITION_TEMPLATE).to_string()),
             &data,
             Representation::Human,
-            target,
+            target.clone(),
         )
         .unwrap();
 
@@ -177,7 +175,7 @@ fn dispatch_render_inline_and_render_request_agree_byte_for_byte() {
             standout::TemplateRef::Named(("greet").to_string()),
             &data,
             Representation::Human,
-            target,
+            target.clone(),
         )
         .unwrap();
 

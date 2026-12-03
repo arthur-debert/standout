@@ -4,11 +4,7 @@ pub fn wrap(s: &str, width: usize) -> Vec<String> {
     wrap_with_policy(s, width, AmbiguousWidth::Narrow)
 }
 
-pub fn wrap_with_policy(
-    s: &str,
-    width: usize,
-    policy: impl Into<crate::WidthCalculator>,
-) -> Vec<String> {
+pub fn wrap_with_policy(s: &str, width: usize, policy: impl Into<WidthCalculator>) -> Vec<String> {
     wrap_indent_with_policy(s, width, 0, policy)
 }
 
@@ -20,15 +16,16 @@ pub fn wrap_indent_with_policy(
     s: &str,
     width: usize,
     indent: usize,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: impl Into<WidthCalculator>,
 ) -> Vec<String> {
-    let visible = console::strip_ansi_codes(s);
+    let policy = policy.into();
+    let visible = standout_bbparser::ansi::strip_escapes(s);
     if visible.len() == s.len() {
-        return wrap_ranges(s, width, indent, policy.into(), |range| s[range].to_owned());
+        return wrap_ranges(s, width, indent, &policy, |range| s[range].to_owned());
     }
     let mut consumed = 0;
     let mut visible_end = 0;
-    let mut lines = wrap_ranges(&visible, width, indent, policy.into(), |range| {
+    let mut lines = wrap_ranges(&visible, width, indent, &policy, |range| {
         let start = consumed + raw_offset(&s[consumed..], range.start - visible_end, false);
         let word_end =
             range.end == visible.len() || visible[range.end..].starts_with(char::is_whitespace);
@@ -71,14 +68,14 @@ pub(super) fn wrap_ranges(
     text: &str,
     width: usize,
     indent: usize,
-    calculator: WidthCalculator,
+    policy: &WidthCalculator,
     mut select: impl FnMut(std::ops::Range<usize>) -> String,
 ) -> Vec<String> {
     use unicode_segmentation::UnicodeSegmentation;
     let mut words = Vec::new();
     let mut start = None;
     for (offset, glyph) in text.grapheme_indices(true) {
-        if glyph.starts_with(char::is_whitespace) {
+        if glyph.chars().all(char::is_whitespace) {
             if let Some(start) = start.take() {
                 words.push(start..offset);
             }
@@ -96,16 +93,16 @@ pub(super) fn wrap_ranges(
         return vec![];
     }
     let trimmed = first.start..last.end;
-    if calculator.text_width(&text[trimmed.clone()]) <= width {
+    if policy.text_width(&text[trimmed.clone()]) <= width {
         return vec![select(trimmed)];
     }
 
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut used = 0;
-    let marker_width = calculator.text_width("…");
+    let marker_width = policy.text_width("…");
     for mut word in words {
-        let word_width = calculator.text_width(&text[word.clone()]);
+        let word_width = policy.text_width(&text[word.clone()]);
         if !line.is_empty() {
             if used + 1 + word_width <= width {
                 line.push(' ');
@@ -123,15 +120,17 @@ pub(super) fn wrap_ranges(
             };
             let capacity = width - indent;
             let remaining = &text[word.clone()];
-            let fitting = calculator.prefix_bytes(remaining, capacity);
+            let fitting = policy.prefix_bytes(remaining, capacity);
             if fitting == remaining.len() {
-                let remaining_width = calculator.text_width(remaining);
+                let remaining_width = policy.text_width(remaining);
                 line = " ".repeat(indent) + &select(word.clone());
                 used = indent + remaining_width;
                 break;
             }
-            let budget = capacity.saturating_sub(marker_width);
-            let marked = calculator.prefix_bytes(remaining, budget);
+            let marked = match capacity.checked_sub(marker_width) {
+                Some(budget) => policy.prefix_bytes(remaining, budget),
+                None => 0,
+            };
             let count = if marked > 0 { marked } else { fitting };
             if count == 0 {
                 if marker_width <= capacity {
@@ -142,7 +141,7 @@ pub(super) fn wrap_ranges(
                 continue;
             }
             let mut part = " ".repeat(indent) + &select(word.start..word.start + count);
-            if marked > 0 && marker_width <= capacity {
+            if marked > 0 {
                 part.push('…');
             }
             lines.push(part);
@@ -156,9 +155,129 @@ pub(super) fn wrap_ranges(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::tabular::display_width;
+    use crate::GlyphWidths;
+    use proptest::prelude::*;
+    use standout_bbparser::ansi::{ansi_units, strip_escapes};
+    use unicode_segmentation::UnicodeSegmentation;
+
+    pub(crate) fn words(escapes: bool) -> impl Strategy<Value = String> {
+        let mut alphabet = vec![
+            "a",
+            "Z",
+            "0",
+            " ",
+            " ",
+            " ",
+            "\t",
+            "Δ",
+            "≈",
+            "日",
+            "本",
+            "⌚\u{fe0e}",
+            "✈\u{fe0f}",
+            "✈",
+            "⏲",
+            "👩\u{200d}💻",
+            "👩",
+            "\u{200d}",
+            "\u{fe0f}",
+            "🇧🇷",
+            "🇧",
+            "ل",
+            "ا",
+            "e\u{301}",
+            "\u{301}",
+        ];
+        if escapes {
+            alphabet.extend([
+                "\x1b[31m",
+                "\x1b[0m",
+                "\u{9b}1m",
+                "\x1b]8;;https://example.com\x1b\\",
+                "\x1b]8;;\x1b\\",
+            ]);
+        }
+        prop::collection::vec(prop::sample::select(alphabet), 0..40)
+            .prop_map(|fragments| fragments.concat())
+    }
+
+    pub(crate) fn any_policy() -> impl Strategy<Value = WidthCalculator> {
+        (
+            prop::sample::select(vec![AmbiguousWidth::Narrow, AmbiguousWidth::Wide]),
+            any::<bool>(),
+        )
+            .prop_map(|(ambiguous_width, overridden)| {
+                let table = if overridden {
+                    GlyphWidths::new([("⏲", 2), ("👩‍💻", 1), ("≈", 2)]).unwrap()
+                } else {
+                    GlyphWidths::default()
+                };
+                WidthCalculator::new(ambiguous_width).with_glyph_widths(table)
+            })
+    }
+
+    pub(crate) fn ink(text: &str) -> String {
+        text.chars()
+            .filter(|c| !c.is_whitespace() && *c != '…')
+            .collect()
+    }
+
+    fn escapes(text: &str) -> String {
+        ansi_units(text)
+            .filter(|unit| unit.is_escape)
+            .map(|unit| unit.text)
+            .collect()
+    }
+
+    proptest! {
+        #[test]
+        fn wrapped_lines_fit_and_lose_only_glyphs_wider_than_the_column(
+            text in words(false),
+            width in 1usize..24,
+            indent in 0usize..5,
+            policy in any_policy(),
+        ) {
+            let lines = wrap_indent_with_policy(&text, width, indent, &policy);
+            for line in &lines {
+                prop_assert!(policy.text_width(line) <= width, "{line:?}");
+            }
+            for line in lines.iter().skip(1) {
+                prop_assert!(line.starts_with(&" ".repeat(indent.min(width))));
+            }
+            let capacity = width - indent.min(width);
+            if text.graphemes(true).all(|glyph| policy.text_width(glyph) <= capacity) {
+                prop_assert_eq!(ink(&lines.concat()), ink(&text));
+            }
+        }
+
+        #[test]
+        fn wrapping_escaped_text_wraps_its_visible_text_and_keeps_every_escape(
+            text in words(true),
+            width in 1usize..24,
+            indent in 0usize..5,
+            policy in any_policy(),
+        ) {
+            let lines = wrap_indent_with_policy(&text, width, indent, &policy);
+            let visible = wrap_indent_with_policy(&strip_escapes(&text), width, indent, &policy);
+            prop_assert_eq!(
+                lines.iter().map(|line| strip_escapes(line).into_owned()).collect::<Vec<_>>(),
+                visible
+            );
+            if !lines.is_empty() {
+                prop_assert_eq!(escapes(&lines.concat()), escapes(&text));
+            }
+        }
+    }
+
+    #[test]
+    fn a_mark_drawn_on_a_space_is_content_not_a_word_break() {
+        assert_eq!(wrap("ab \u{301}cd", 20), ["ab \u{301}cd"]);
+        assert_eq!(wrap("ab \u{301}cd", 3), ["ab…", " \u{301}cd"]);
+        assert_eq!(wrap("ab  \u{301}cd", 3), ["ab", " \u{301}cd"]);
+    }
 
     #[test]
     fn wrapping_a_styled_value_reads_the_same_across_the_line_break() {

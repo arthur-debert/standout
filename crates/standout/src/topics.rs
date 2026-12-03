@@ -259,7 +259,7 @@ pub(crate) fn topics_list_data(
             .map(|topic| topic.name.as_str())
             .collect::<Vec<_>>(),
         target.width.unwrap_or(ASSUMED_TERMINAL_WIDTH),
-        target.width_calculator(),
+        &target.width_policy_or_default(),
     );
     TopicsListData {
         usage: format!("{} <topic>", usage_prefix),

@@ -328,7 +328,7 @@ columns, construct the formatter explicitly:
 ```rust
 use standout_render::AmbiguousWidth;
 
-let formatter = TabularFormatter::with_ambiguous_width(
+let formatter = TabularFormatter::with_policy(
     &spec,
     60,
     AmbiguousWidth::Wide,
@@ -342,18 +342,26 @@ the renderer or application policy automatically.
 
 Applications can declare exact terminal glyph widths. For a terminal that draws
 the bare timer as two columns, pass the same table to the application builder,
-a direct renderer, or an in-process test.
+a direct renderer, or an in-process test. The table owns its entries, so it can
+be built from configuration read at startup.
 
 ```rust
-let timers = standout::GlyphWidths::new(&[("⏲", 2)])?;
+let timers = standout::GlyphWidths::new([("⏲", 2)])?;
 let app = standout::cli::App::builder().glyph_widths(timers);
 ```
 
-Each key matches one complete grapheme. Explicit text and emoji variation
-selectors keep their Unicode presentation widths. A direct render request
-carries the table in `TargetProperties::glyph_widths`. Use
-`Renderer::with_glyph_widths` on a renderer or `TestHarness::glyph_widths` to
-replace an application's table for one test.
+Each key is one complete, visible grapheme and each width is one or two
+columns. An entry applies to exactly the sequence it spells: `⏲` and `⏲️` (the
+same character followed by an emoji variation selector) are separate keys, and
+a sequence with no entry keeps its Unicode width.
+
+The ambiguous-width choice and the glyph table together are the render's width
+policy, a `WidthCalculator`. `App::builder()` and `Renderer` take the two
+settings separately; a direct render request carries the policy in
+`TargetProperties::width_policy`. Leaving that field `None` lets the `App` or
+`Renderer` doing the render supply its own, and setting it replaces theirs for
+that render. `TestHarness::ambiguous_width` and `TestHarness::glyph_widths`
+each replace one setting of the application's policy for one test.
 
 MiniJinja `tabular()` and `table()` also use the terminal width supplied by the
 current application render context when `width` is omitted. An explicit
@@ -362,18 +370,21 @@ consults a valid positive `$COLUMNS` value before probing the terminal. When
 neither source resolves a width, both helpers use a deterministic 80-column
 fallback.
 
-Policy-aware counterparts are also available for direct construction, including
-`TabularFormatter::with_widths_and_ambiguous_width`,
-`TabularFormatter::from_type_with_ambiguous_width`,
-`Table::from_spec_with_ambiguous_width`, and
-`Table::from_type_with_ambiguous_width`. Lower-level MiniJinja environments can
+Every `_with_policy` function takes either an `AmbiguousWidth` or a
+`&WidthCalculator`. The counterparts for direct construction include
+`TabularFormatter::with_widths_and_policy`,
+`TabularFormatter::from_type_with_policy`,
+`Table::from_spec_with_policy`, and
+`Table::from_type_with_policy`. Lower-level MiniJinja environments can
 use `register_tabular_filters_with_policy`.
 
-In Wide mode, a decorated Unicode table treats its requested width as a hard
-maximum. The selected Light, Heavy, Double, or Rounded border is preserved. If
-an odd width cannot be filled by a two-column horizontal border glyph, that
-border row may underfill by one column; it never exceeds the maximum or silently
-switches to ASCII. Narrow table geometry is unchanged.
+Every line of a bordered table has the same width under any policy. When the
+policy makes the border glyphs two columns wide (Wide mode, or a glyph-table
+entry for the vertical border), the requested width is a hard maximum: the
+selected Light, Heavy, Double, or Rounded border is preserved, and a table whose
+interior a two-column horizontal glyph cannot fill exactly is one column
+narrower than requested rather than wider or switched to ASCII. Narrow table
+geometry is unchanged.
 
 ### Design Constraints
 

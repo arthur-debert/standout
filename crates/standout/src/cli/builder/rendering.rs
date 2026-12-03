@@ -68,7 +68,7 @@ impl App {
             theme,
             format: mode,
             color_policy: ColorPolicy::Auto,
-            target,
+            target: self.with_width_policy(target),
             engine: self.template_engine.clone(),
             registry,
             context_registry: Some(self.context_registry.clone()),

@@ -7,6 +7,8 @@ use std::ops::Range;
 #[derive(Debug, Clone)]
 pub struct StyledText<'a> {
     events: Vec<StyledEvent<'a>>,
+    markup: bool,
+    visible_len: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -28,12 +30,25 @@ pub enum StyledTextEvent<'a> {
 
 impl<'a> StyledText<'a> {
     pub fn from_ansi(input: &'a str) -> Self {
-        Self {
-            events: vec![StyledEvent::Text {
+        Self::from_events(
+            vec![StyledEvent::Text {
                 source: input,
                 unescape_brackets: false,
             }],
-        }
+            false,
+        )
+    }
+
+    fn from_events(events: Vec<StyledEvent<'a>>, markup: bool) -> Self {
+        let mut text = Self {
+            events,
+            markup,
+            visible_len: 0,
+        };
+        let mut visible_len = 0;
+        text.visit_visible_chars(|_| visible_len += 1);
+        text.visible_len = visible_len;
+        text
     }
 
     pub fn parse(input: &'a str) -> Self {
@@ -83,7 +98,7 @@ impl<'a> StyledText<'a> {
             events.push(StyledEvent::CloseTag(tag));
         }
 
-        Self { events }
+        Self::from_events(events, true)
     }
 
     pub fn visit(&self, mut visitor: impl FnMut(StyledTextEvent<'_>)) {
@@ -125,6 +140,32 @@ impl<'a> StyledText<'a> {
         }
     }
 
+    pub fn visible_len(&self) -> usize {
+        self.visible_len
+    }
+
+    // A control sits at the index of the visible character that follows it.
+    pub fn controls_at(&self, positions: Range<usize>) -> String {
+        let mut result = String::new();
+        let mut visible_index = 0;
+        for event in &self.events {
+            if let StyledEvent::Text {
+                source,
+                unescape_brackets,
+            } = event
+            {
+                visit_text_units(source, *unescape_brackets, |character, raw| {
+                    if character.is_some() {
+                        visible_index += 1;
+                    } else if positions.contains(&visible_index) {
+                        result.push_str(raw);
+                    }
+                });
+            }
+        }
+        result
+    }
+
     // `separator` is inserted outside styling between non-empty ranges.
     pub fn select(&self, ranges: &[Range<usize>], separator: &str) -> String {
         let mut result = String::new();
@@ -153,6 +194,9 @@ impl<'a> StyledText<'a> {
         let mut visible_index = 0;
         let mut started = false;
         let mut cut = false;
+        // Out of its original context a bare bracket or backslash could pair
+        // with what follows it, so a fragment spells each one escaped.
+        let escape_literals = self.markup && !(range.start == 0 && range.end >= self.visible_len);
 
         for event in &self.events {
             match event {
@@ -206,6 +250,12 @@ impl<'a> StyledText<'a> {
                                     output_stack.push(tag);
                                 }
                                 started = true;
+                            }
+                            if escape_literals
+                                && raw.len() == 1
+                                && matches!(character, Some('[' | ']' | '\\'))
+                            {
+                                result.push('\\');
                             }
                             result.push_str(raw);
                         }
@@ -309,6 +359,59 @@ mod styled_text_tests {
             text.select_range(0..visible.chars().count()),
             r"[outer]a\[inner\]z[/outer]"
         );
+    }
+
+    #[test]
+    fn a_fragment_spells_literal_brackets_and_backslashes_escaped() {
+        for (source, range, expected) in [
+            (r"a\[b\]c", 0..2, r"a\["),
+            (r"a\[b\]c", 3..5, r"\]c"),
+            ("a[1] b", 0..2, r"a\["),
+            ("a[1] b", 2..4, r"1\]"),
+            (r"[outer]a\[1] b[/outer] c", 0..2, r"[outer]a\[[/outer]"),
+            (r"x\\[outer]y[/outer]", 0..2, r"x\\"),
+            (r"x\y", 1..3, r"\\y"),
+        ] {
+            let fragment = StyledText::parse(source).select_range(range.clone());
+            assert_eq!(fragment, expected, "{source:?} {range:?}");
+            let reparsed = StyledText::parse(&fragment);
+            assert_eq!(
+                reparsed.visible_text(),
+                StyledText::parse(source)
+                    .visible_text()
+                    .chars()
+                    .skip(range.start)
+                    .take(range.len())
+                    .collect::<String>()
+            );
+        }
+        assert_eq!(StyledText::parse("a[1] b").select_range(0..6), "a[1] b");
+        assert_eq!(StyledText::from_ansi("a[1] b").select_range(0..2), "a[");
+        assert_eq!(StyledText::from_ansi(r"a\[b").select_range(0..2), r"a\");
+    }
+
+    #[test]
+    fn controls_are_found_by_the_visible_character_they_precede() {
+        let text = StyledText::parse("\x1b[1mab \x1b[31m [outer]cd[/outer]\x1b[0m");
+        assert_eq!(text.visible_text(), "ab  cd");
+        assert_eq!(text.visible_len(), 6);
+        assert_eq!(text.controls_at(0..1), "\x1b[1m");
+        assert_eq!(text.controls_at(1..3), "");
+        assert_eq!(text.controls_at(3..4), "\x1b[31m");
+        assert_eq!(text.controls_at(4..7), "\x1b[0m");
+        assert_eq!(text.controls_at(0..7), "\x1b[1m\x1b[31m\x1b[0m");
+    }
+
+    #[test]
+    fn a_cut_inside_a_hyperlink_closes_the_link_it_leaves_open() {
+        let open = "\x1b]8;;https://example.com\x1b\\";
+        let close = "\x1b]8;;\x1b\\";
+        let source = format!("{open}name{close} rest");
+        let text = StyledText::from_ansi(&source);
+        assert_eq!(text.visible_text(), "name rest");
+        assert_eq!(text.select_range(0..2), format!("{open}na{close}"));
+        assert_eq!(text.select_range(0..4), format!("{open}name{close}"));
+        assert_eq!(text.select_range(5..9), "rest");
     }
 
     #[test]

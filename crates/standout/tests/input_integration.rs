@@ -9,7 +9,7 @@ use standout::input::{
 };
 use standout::ColorPolicy;
 use standout::EmbeddedTemplates;
-use standout::{AmbiguousWidth, ColorMode, IconMode, TargetProperties};
+use standout::{ColorMode, IconMode, TargetProperties};
 use std::sync::{Arc, Mutex};
 
 const TEMPLATES: &[(&str, &str)] = &[
@@ -35,8 +35,7 @@ fn capable_target() -> TargetProperties {
         stderr_color_capability: false,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     }
 }
 

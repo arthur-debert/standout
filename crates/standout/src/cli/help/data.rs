@@ -16,7 +16,7 @@ pub(crate) const ASSUMED_TERMINAL_WIDTH: usize = 80;
 pub(crate) fn resolve_name_column(
     names: &[&str],
     terminal_width: usize,
-    ambiguous_width: crate::WidthCalculator,
+    policy: &crate::WidthCalculator,
 ) -> usize {
     let spec = FlatDataSpec::builder()
         .column(Column::new(Width::Bounded {
@@ -28,7 +28,7 @@ pub(crate) fn resolve_name_column(
         .build();
 
     let rows: Vec<Vec<&str>> = names.iter().map(|name| vec![*name]).collect();
-    spec.resolve_widths_from_data_with_policy(terminal_width, &rows, ambiguous_width)
+    spec.resolve_widths_from_data_with_policy(terminal_width, &rows, policy)
         .get(0)
         .unwrap_or(NAME_COLUMN_MIN)
 }
@@ -292,7 +292,7 @@ fn extract(
         extract_default_subcommands(&subs)
     };
     let terminal_width = target.width.unwrap_or(ASSUMED_TERMINAL_WIDTH);
-    let policy = target.width_calculator();
+    let policy = &target.width_policy_or_default();
     let subcommands_width = resolve_name_column(
         &subcommands
             .iter()
@@ -459,8 +459,7 @@ mod tests {
             stderr_color_capability: false,
             color_scheme: crate::ColorMode::Dark,
             icon_mode: crate::IconMode::Classic,
-            ambiguous_width: crate::AmbiguousWidth::Narrow,
-            glyph_widths: Default::default(),
+            width_policy: None,
         }
     }
 
@@ -629,9 +628,9 @@ mod tests {
         );
 
         let mut narrow = layout_target();
-        narrow.ambiguous_width = crate::AmbiguousWidth::Narrow;
+        narrow.width_policy = Some(crate::AmbiguousWidth::Narrow.into());
         let mut wide = layout_target();
-        wide.ambiguous_width = crate::AmbiguousWidth::Wide;
+        wide.width_policy = Some(crate::AmbiguousWidth::Wide.into());
 
         let narrow_width = extract_help_data(&cmd, &[], None, HelpLength::Short, &narrow)
             .unwrap()

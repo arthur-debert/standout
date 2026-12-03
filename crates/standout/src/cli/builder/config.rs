@@ -8,13 +8,13 @@ use crate::{EmbeddedStyles, EmbeddedTemplates, Representation, Theme};
 use super::AppBuilder;
 
 impl AppBuilder {
-    pub fn glyph_widths(mut self, widths: crate::GlyphWidths) -> Self {
-        self.glyph_widths = widths;
+    pub fn glyph_widths(mut self, glyph_widths: crate::GlyphWidths) -> Self {
+        self.width_policy = self.width_policy.with_glyph_widths(glyph_widths);
         self
     }
 
-    pub fn ambiguous_width(mut self, policy: crate::AmbiguousWidth) -> Self {
-        self.ambiguous_width = policy;
+    pub fn ambiguous_width(mut self, ambiguous_width: crate::AmbiguousWidth) -> Self {
+        self.width_policy = self.width_policy.with_ambiguous_width(ambiguous_width);
         self
     }
 

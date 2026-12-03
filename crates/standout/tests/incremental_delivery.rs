@@ -6,8 +6,8 @@ use standout::cli::{
     Handler, OutputKind, Results, RunErrorKind, StreamSink, Summary, SummaryResult,
 };
 use standout::{
-    AmbiguousWidth, ColorMode, ColorPolicy, EmbeddedTemplates, IconMode, InputSources,
-    Representation, TargetProperties,
+    ColorMode, ColorPolicy, EmbeddedTemplates, IconMode, InputSources, Representation,
+    TargetProperties,
 };
 use std::cell::RefCell;
 use std::io::Write;
@@ -66,8 +66,7 @@ fn target_that(is_terminal: bool) -> TargetProperties {
         stderr_color_capability: false,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     }
 }
 

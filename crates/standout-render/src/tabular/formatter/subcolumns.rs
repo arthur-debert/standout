@@ -3,17 +3,16 @@ use super::*;
 
 #[cfg(test)]
 fn resolve_sub_widths(sub_cols: &SubColumns, values: &[&str], parent_width: usize) -> Vec<usize> {
-    resolve_sub_widths_with_policy(sub_cols, values, parent_width, AmbiguousWidth::Narrow)
+    resolve_sub_widths_with_policy(sub_cols, values, parent_width, &WidthCalculator::default())
 }
 
 fn resolve_sub_widths_with_policy(
     sub_cols: &SubColumns,
     values: &[&str],
     parent_width: usize,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: &WidthCalculator,
 ) -> Vec<usize> {
-    let policy: crate::WidthCalculator = policy.into();
-    let sep_width = visible_width_with_policy(&sub_cols.separator, policy);
+    let sep_width = policy.visible_width(&sub_cols.separator);
     let n = sub_cols.columns.len();
     let mut widths = vec![0usize; n];
     let mut grower_index = 0;
@@ -27,10 +26,7 @@ fn resolve_sub_widths_with_policy(
                 widths[i] = *w;
             }
             Width::Bounded { min, max } => {
-                let content_w = values
-                    .get(i)
-                    .map(|v| visible_width_with_policy(v, policy))
-                    .unwrap_or(0);
+                let content_w = values.get(i).map(|v| policy.visible_width(v)).unwrap_or(0);
                 let min_w = min.unwrap_or(0);
                 let max_w = max.unwrap_or(usize::MAX);
                 widths[i] = content_w.max(min_w).min(max_w);
@@ -82,16 +78,15 @@ fn resolve_sub_widths_with_policy(
 
 #[cfg(test)]
 fn format_sub_cells(sub_cols: &SubColumns, values: &[&str], parent_width: usize) -> String {
-    format_sub_cells_with_policy(sub_cols, values, parent_width, AmbiguousWidth::Narrow)
+    format_sub_cells_with_policy(sub_cols, values, parent_width, &WidthCalculator::default())
 }
 
 pub(super) fn format_sub_cells_with_policy(
     sub_cols: &SubColumns,
     values: &[&str],
     parent_width: usize,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: &WidthCalculator,
 ) -> String {
-    let policy: crate::WidthCalculator = policy.into();
     if parent_width == 0 {
         return String::new();
     }

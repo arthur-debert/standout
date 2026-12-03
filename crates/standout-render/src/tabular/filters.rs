@@ -1,21 +1,19 @@
 use minijinja::{Environment, Value};
 
-use super::util::{
-    truncate_visible_end_with_policy, truncate_visible_middle_with_policy,
-    truncate_visible_start_with_policy, visible_width_with_policy,
-};
+use super::types::TruncateAt;
 use crate::template::presentation::{fragment, markup};
 fn stringify(value: &minijinja::Value) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(markup(value))
 }
 use crate::width::RenderWidthSource;
+use crate::WidthCalculator;
 
 mod columns;
 mod tables;
 use tables::register_table_functions;
 pub use tables::{
-    formatter_from_type, formatter_from_type_with_ambiguous_width, table_from_type,
-    table_from_type_with_ambiguous_width,
+    formatter_from_type, formatter_from_type_with_policy, table_from_type,
+    table_from_type_with_policy,
 };
 
 pub fn register_tabular_filters(env: &mut Environment<'static>) {
@@ -24,7 +22,7 @@ pub fn register_tabular_filters(env: &mut Environment<'static>) {
 
 pub fn register_tabular_filters_with_policy(
     env: &mut Environment<'static>,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: impl Into<WidthCalculator>,
 ) {
     register_tabular_filters_with_source(env, RenderWidthSource::new(policy));
 }
@@ -82,51 +80,22 @@ pub(crate) fn register_tabular_filters_with_source(
                 &align,
                 &truncate,
                 &ellipsis,
-                col_policy.calculator(),
+                &col_policy.policy(),
             )))
         },
     );
 
-    let pad_left_policy = widths.clone();
-    env.add_filter("pad_left", move |value: Value, width: usize| -> Value {
-        let text = stringify(&value).into_owned();
-        let visible_width = visible_width_with_policy(&text, pad_left_policy.calculator());
-        if visible_width >= width {
-            fragment(text)
-        } else {
-            fragment(format!("{}{}", " ".repeat(width - visible_width), text))
-        }
-    });
-
-    let pad_right_policy = widths.clone();
-    env.add_filter("pad_right", move |value: Value, width: usize| -> Value {
-        let text = stringify(&value).into_owned();
-        let visible_width = visible_width_with_policy(&text, pad_right_policy.calculator());
-        if visible_width >= width {
-            fragment(text)
-        } else {
-            fragment(format!("{}{}", text, " ".repeat(width - visible_width)))
-        }
-    });
-
-    let pad_center_policy = widths.clone();
-    env.add_filter("pad_center", move |value: Value, width: usize| -> Value {
-        let text = stringify(&value).into_owned();
-        let visible_width = visible_width_with_policy(&text, pad_center_policy.calculator());
-        if visible_width >= width {
-            fragment(text)
-        } else {
-            let padding = width - visible_width;
-            let left_pad = padding / 2;
-            let right_pad = padding - left_pad;
-            fragment(format!(
-                "{}{}{}",
-                " ".repeat(left_pad),
-                text,
-                " ".repeat(right_pad)
-            ))
-        }
-    });
+    for (name, align) in [
+        ("pad_left", "right"),
+        ("pad_right", "left"),
+        ("pad_center", "center"),
+    ] {
+        let pad_policy = widths.clone();
+        env.add_filter(name, move |value: Value, width: usize| -> Value {
+            let text = stringify(&value);
+            fragment(pad_col_visible(&text, width, align, &pad_policy.policy()))
+        });
+    }
 
     let truncate_policy = widths.clone();
     env.add_filter(
@@ -140,34 +109,19 @@ pub(crate) fn register_tabular_filters_with_source(
             let pos = position.as_deref().unwrap_or("end");
             let ellipsis =
                 crate::template::presentation::escape_text(ellipsis.as_deref().unwrap_or("…"));
-            let ell = &ellipsis;
 
-            fragment(match pos {
-                "start" => truncate_visible_start_with_policy(
-                    &text,
-                    width,
-                    ell,
-                    truncate_policy.calculator(),
-                ),
-                "middle" => truncate_visible_middle_with_policy(
-                    &text,
-                    width,
-                    ell,
-                    truncate_policy.calculator(),
-                ),
-                _ => truncate_visible_end_with_policy(
-                    &text,
-                    width,
-                    ell,
-                    truncate_policy.calculator(),
-                ),
-            })
+            fragment(truncate_policy.policy().truncate_visible(
+                &text,
+                width,
+                &ellipsis,
+                truncate_position(pos),
+            ))
         },
     );
 
     let display_policy = widths.clone();
     env.add_filter("display_width", move |value: Value| -> usize {
-        visible_width_with_policy(&stringify(&value), display_policy.calculator())
+        display_policy.policy().visible_width(&stringify(&value))
     });
 
     env.add_filter(
@@ -194,40 +148,31 @@ pub(crate) fn register_tabular_filters_with_source(
     register_table_functions(env, widths);
 }
 
+fn truncate_position(name: &str) -> TruncateAt {
+    match name {
+        "start" => TruncateAt::Start,
+        "middle" => TruncateAt::Middle,
+        _ => TruncateAt::End,
+    }
+}
+
 fn format_col_with_policy(
     text: &str,
     width: usize,
     align: &str,
     truncate: &str,
     ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: &WidthCalculator,
 ) -> String {
-    let policy: crate::WidthCalculator = policy.into();
     if width == 0 {
         return String::new();
     }
-
-    let visible_width = visible_width_with_policy(text, policy);
-
-    if visible_width > width {
-        let truncated = match truncate {
-            "start" => truncate_visible_start_with_policy(text, width, ellipsis, policy),
-            "middle" => truncate_visible_middle_with_policy(text, width, ellipsis, policy),
-            _ => truncate_visible_end_with_policy(text, width, ellipsis, policy),
-        };
-        pad_col_visible(&truncated, width, align, policy)
-    } else {
-        pad_col_visible(text, width, align, policy)
-    }
+    let fitted = policy.truncate_visible(text, width, ellipsis, truncate_position(truncate));
+    pad_col_visible(&fitted, width, align, policy)
 }
 
-fn pad_col_visible(
-    text: &str,
-    width: usize,
-    align: &str,
-    policy: impl Into<crate::WidthCalculator>,
-) -> String {
-    let padding = width.saturating_sub(visible_width_with_policy(text, policy));
+fn pad_col_visible(text: &str, width: usize, align: &str, policy: &WidthCalculator) -> String {
+    let padding = width.saturating_sub(policy.visible_width(text));
     match align {
         "right" => format!("{}{}", " ".repeat(padding), text),
         "center" => {
