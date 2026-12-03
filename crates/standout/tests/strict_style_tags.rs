@@ -112,8 +112,7 @@ fn fixed_target() -> standout::TargetProperties {
         stderr_color_capability: false,
         color_scheme: standout::ColorMode::Dark,
         icon_mode: standout::IconMode::Classic,
-        ambiguous_width: standout::AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     }
 }
 

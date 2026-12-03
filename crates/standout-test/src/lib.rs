@@ -103,13 +103,13 @@ impl TestHarness {
         self.terminal_width = Some(None);
         self
     }
-    pub fn glyph_widths(mut self, widths: standout::GlyphWidths) -> Self {
-        self.glyph_widths = Some(widths);
+    pub fn glyph_widths(mut self, glyph_widths: standout::GlyphWidths) -> Self {
+        self.glyph_widths = Some(glyph_widths);
         self
     }
 
-    pub fn ambiguous_width(mut self, policy: AmbiguousWidth) -> Self {
-        self.ambiguous_width = Some(policy);
+    pub fn ambiguous_width(mut self, ambiguous_width: AmbiguousWidth) -> Self {
+        self.ambiguous_width = Some(ambiguous_width);
         self
     }
     /// Whether the run may decorate human text; independent of the destination.
@@ -275,10 +275,17 @@ impl TestHarness {
         if let Some(spelling) = self.output_mode.and_then(output_mode_flag) {
             argv.push(format!("--{}={}", self.output_flag_name, spelling).into());
         }
-        let target = self.target_properties(app.width_calculator());
+        let target = self.target_properties(app.width_policy());
         let captured = StreamCapture::default();
         let sink = StreamSink::new(captured.clone());
-        let run = app.run_with_sink(cmd, argv, target, self.color_policy, sources, sink.clone());
+        let run = app.run_with_sink(
+            cmd,
+            argv,
+            target.clone(),
+            self.color_policy,
+            sources,
+            sink.clone(),
+        );
         let color_policy = run.color_policy();
         let warnings = run.warnings().to_vec();
         let output_mode = run.output_mode();
@@ -325,7 +332,14 @@ impl TestHarness {
             _restore: restore,
         }
     }
-    fn target_properties(&self, defaults: standout::WidthCalculator) -> TargetProperties {
+    fn target_properties(&self, app_policy: &standout::WidthCalculator) -> TargetProperties {
+        let mut width_policy = app_policy.clone();
+        if let Some(ambiguous_width) = self.ambiguous_width {
+            width_policy = width_policy.with_ambiguous_width(ambiguous_width);
+        }
+        if let Some(glyph_widths) = &self.glyph_widths {
+            width_policy = width_policy.with_glyph_widths(glyph_widths.clone());
+        }
         TargetProperties {
             width: self.terminal_width.flatten(),
             stdout_is_terminal: self.stdout_is_terminal,
@@ -334,8 +348,7 @@ impl TestHarness {
             stderr_color_capability: self.stderr_color_capability,
             color_scheme: self.color_scheme.unwrap_or(ColorMode::Dark),
             icon_mode: self.icon_mode.unwrap_or(IconMode::Classic),
-            ambiguous_width: self.ambiguous_width.unwrap_or(defaults.policy()),
-            glyph_widths: self.glyph_widths.unwrap_or(defaults.glyph_widths()),
+            width_policy: Some(width_policy),
         }
     }
 }
@@ -364,7 +377,7 @@ mod target_properties_defaults {
     use super::*;
     #[test]
     fn unset_destination_facts_are_the_documented_fixed_defaults() {
-        let target = TestHarness::new().target_properties(Default::default());
+        let target = TestHarness::new().target_properties(&Default::default());
         assert_eq!(target.width, None);
         assert!(!target.stdout_is_terminal);
         assert!(!target.stderr_is_terminal);
@@ -372,7 +385,7 @@ mod target_properties_defaults {
         assert!(!target.stderr_color_capability);
         assert_eq!(target.color_scheme, ColorMode::Dark);
         assert_eq!(target.icon_mode, IconMode::Classic);
-        assert_eq!(target.ambiguous_width, AmbiguousWidth::Narrow);
+        assert_eq!(target.width_policy, Some(Default::default()));
     }
     #[test]
     fn explicit_overrides_replace_the_fixed_defaults() {
@@ -382,7 +395,7 @@ mod target_properties_defaults {
             .color_scheme(ColorMode::Light)
             .icon_mode(IconMode::NerdFont)
             .ambiguous_width(AmbiguousWidth::Wide)
-            .target_properties(Default::default());
+            .target_properties(&Default::default());
         assert_eq!(target.width, Some(42));
         assert!(target.stdout_is_terminal);
         assert!(target.stderr_is_terminal);
@@ -390,13 +403,13 @@ mod target_properties_defaults {
         assert!(target.stderr_color_capability);
         assert_eq!(target.color_scheme, ColorMode::Light);
         assert_eq!(target.icon_mode, IconMode::NerdFont);
-        assert_eq!(target.ambiguous_width, AmbiguousWidth::Wide);
+        assert_eq!(target.width_policy, Some(AmbiguousWidth::Wide.into()));
     }
     #[test]
     fn each_destination_fact_moves_alone() {
         let stdout_only = TestHarness::new()
             .stdout_is_terminal(true)
-            .target_properties(Default::default());
+            .target_properties(&Default::default());
         assert!(stdout_only.stdout_is_terminal);
         assert!(!stdout_only.stderr_is_terminal);
         assert!(!stdout_only.stdout_color_capability);
@@ -405,13 +418,13 @@ mod target_properties_defaults {
         let colorless_terminal = TestHarness::new()
             .stdout_is_terminal(true)
             .stderr_is_terminal(true)
-            .target_properties(Default::default());
+            .target_properties(&Default::default());
         assert!(colorless_terminal.stdout_is_terminal);
         assert!(!colorless_terminal.stdout_color_capability);
 
         let stderr_only = TestHarness::new()
             .stderr_color_capability(true)
-            .target_properties(Default::default());
+            .target_properties(&Default::default());
         assert!(stderr_only.stderr_color_capability);
         assert!(!stderr_only.stdout_color_capability);
         assert!(!stderr_only.stderr_is_terminal);

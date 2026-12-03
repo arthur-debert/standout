@@ -7,7 +7,7 @@ use crate::template::presentation::{escape_text, fragment, markup, parse_markup}
 fn stringify(value: &minijinja::Value) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(markup(value))
 }
-use crate::{AmbiguousWidth, FormattedText};
+use crate::{AmbiguousWidth, FormattedText, WidthCalculator};
 
 mod borders;
 mod template_object;
@@ -60,21 +60,21 @@ impl std::fmt::Debug for Table {
 
 impl Table {
     pub fn new(spec: TabularSpec, total_width: usize) -> Self {
-        Self::with_ambiguous_width(spec, total_width, AmbiguousWidth::Narrow)
+        Self::with_policy(spec, total_width, AmbiguousWidth::Narrow)
     }
 
-    pub fn with_ambiguous_width(
+    pub fn with_policy(
         spec: TabularSpec,
         total_width: usize,
-        policy: impl Into<crate::WidthCalculator>,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
-        Self::from_prepared_spec(spec.prepared_text(), total_width, policy)
+        Self::from_prepared_spec(spec.prepared_text(), total_width, &policy.into())
     }
 
     pub(crate) fn from_prepared_spec(
         spec: TabularSpec,
         total_width: usize,
-        policy: impl Into<crate::WidthCalculator>,
+        policy: &WidthCalculator,
     ) -> Self {
         let formatter = TabularFormatter::from_prepared_spec(&spec, total_width, policy);
         Table {
@@ -92,27 +92,27 @@ impl Table {
     }
 
     pub fn from_spec(spec: &FlatDataSpec, total_width: usize) -> Self {
-        Self::from_spec_with_ambiguous_width(spec, total_width, AmbiguousWidth::Narrow)
+        Self::from_spec_with_policy(spec, total_width, AmbiguousWidth::Narrow)
     }
 
-    pub fn from_spec_with_ambiguous_width(
+    pub fn from_spec_with_policy(
         spec: &FlatDataSpec,
         total_width: usize,
-        policy: impl Into<crate::WidthCalculator>,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
-        Self::with_ambiguous_width(spec.clone(), total_width, policy)
+        Self::with_policy(spec.clone(), total_width, policy)
     }
 
     pub fn from_type<T: Tabular>(total_width: usize) -> Self {
-        Self::from_type_with_ambiguous_width::<T>(total_width, AmbiguousWidth::Narrow)
+        Self::from_type_with_policy::<T>(total_width, AmbiguousWidth::Narrow)
     }
 
-    pub fn from_type_with_ambiguous_width<T: Tabular>(
+    pub fn from_type_with_policy<T: Tabular>(
         total_width: usize,
-        policy: impl Into<crate::WidthCalculator>,
+        policy: impl Into<WidthCalculator>,
     ) -> Self {
         let spec = T::tabular_spec();
-        Self::with_ambiguous_width(spec, total_width, policy)
+        Self::with_policy(spec, total_width, policy)
     }
 
     pub fn border(mut self, border: BorderStyle) -> Self {
@@ -123,8 +123,10 @@ impl Table {
 
     /// Resizes every `Bounded` column to the widest cell `data` holds for it.
     pub(crate) fn sized_to_data<S: AsRef<str>>(mut self, data: &[Vec<S>]) -> Self {
-        let policy = self.formatter.calculator();
-        self.data_widths = Some(self.spec.measure_columns(data, policy));
+        let measured = self
+            .spec
+            .measure_columns(data, self.formatter.width_policy());
+        self.data_widths = Some(measured);
         self.rebuild_formatter();
         self
     }

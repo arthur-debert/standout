@@ -619,8 +619,8 @@ fn test_full_table_workflow_with_macros() {
 
 use minijinja::{context, Environment};
 use standout::tabular::filters::{
-    formatter_from_type, formatter_from_type_with_ambiguous_width, register_tabular_filters,
-    table_from_type, table_from_type_with_ambiguous_width,
+    formatter_from_type, formatter_from_type_with_policy, register_tabular_filters,
+    table_from_type, table_from_type_with_policy,
 };
 use standout::{AmbiguousWidth, WidthCalculator};
 
@@ -667,8 +667,8 @@ fn test_helper_formatter_from_type() {
 
 #[test]
 fn policy_aware_derive_helpers_use_wide_measurement() {
-    let formatter = formatter_from_type_with_ambiguous_width::<DemoTask>(60, AmbiguousWidth::Wide);
-    let table = table_from_type_with_ambiguous_width::<DemoTask>(
+    let formatter = formatter_from_type_with_policy::<DemoTask>(60, AmbiguousWidth::Wide);
+    let table = table_from_type_with_policy::<DemoTask>(
         61,
         BorderStyle::Light,
         false,

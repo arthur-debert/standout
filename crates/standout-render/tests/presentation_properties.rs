@@ -179,7 +179,7 @@ fn output(template: &str, value: &RenderData, colors: ColorPolicy) -> String {
 
 fn layout(template: &str, value: &RenderData, policy: AmbiguousWidth) -> String {
     let theme = theme();
-    let context = RenderContext::with_ambiguous_width(
+    let context = RenderContext::with_policy(
         Representation::Human,
         StyleMode::Ansi,
         Some(256),
@@ -347,7 +347,7 @@ proptest! {
             let formatter = TabularFormatter::from_resolved_with_width_and_policy(&spec, resolved, total, policy);
             let row = native_plain(&formatter.format_row(&["a", "b"]));
             prop_assert_eq!(&row, &format!("{expected}a{expected}b{expected}"));
-            let formatter = TabularFormatter::with_widths_and_ambiguous_width(vec![Col::fixed(1), Col::fixed(1)], vec![1, 1], policy)
+            let formatter = TabularFormatter::with_widths_and_policy(vec![Col::fixed(1), Col::fixed(1)], vec![1, 1], policy)
                 .separator(&text).prefix(&text).suffix(&text);
             prop_assert_eq!(native_plain(&formatter.format_row(&["a", "b"])), row);
 
@@ -355,15 +355,15 @@ proptest! {
             prop_assert_eq!(measured_spec.resolve_widths_from_data_with_policy(256, &[vec![&text]], policy).widths[0], width);
 
             let fallback = TabularSpec::builder().column(Col::fixed(width).null_repr(&text)).build();
-            prop_assert_eq!(native_plain(&TabularFormatter::with_ambiguous_width(&fallback, width, policy).format_row::<&str>(&[])), expected.clone());
+            prop_assert_eq!(native_plain(&TabularFormatter::with_policy(&fallback, width, policy).format_row::<&str>(&[])), expected.clone());
             let sub = SubColumns::new(vec![SubCol::fill().null_repr(&text)], &text).unwrap();
             let fallback = TabularSpec::builder().column(Col::fixed(width).sub_columns(sub)).build();
-            prop_assert_eq!(native_plain(&TabularFormatter::with_ambiguous_width(&fallback, width, policy).format_row_cells(&[CellValue::Sub(vec![])])), expected.clone());
+            prop_assert_eq!(native_plain(&TabularFormatter::with_policy(&fallback, width, policy).format_row_cells(&[CellValue::Sub(vec![])])), expected.clone());
 
             let truncation = TabularSpec::builder().column(Col::fixed(width + 1).overflow(Overflow::truncate_with_marker(TruncateAt::End, &text))).build();
-            prop_assert_eq!(native_plain(&TabularFormatter::with_ambiguous_width(&truncation, width + 1, policy).format_row(&["x".repeat(512)])), format!("x{expected}"));
+            prop_assert_eq!(native_plain(&TabularFormatter::with_policy(&truncation, width + 1, policy).format_row(&["x".repeat(512)])), format!("x{expected}"));
 
-            let table = Table::with_ambiguous_width(spec, total, policy).border(standout_render::tabular::BorderStyle::Ascii);
+            let table = Table::with_policy(spec, total, policy).border(standout_render::tabular::BorderStyle::Ascii);
             let output = native_plain(&table.render(&[vec!["a", "b"]]));
             let widths: Vec<_> = output.lines().map(|line| columns(line, policy)).collect();
             prop_assert_eq!(widths, vec![total + 2; 3]);

@@ -400,17 +400,24 @@ provider that assumes particular fields should treat them as optional.
 Dynamic providers receive a `RenderContext` carrying the output mode
 (`ctx.output_mode`), terminal width (`ctx.terminal_width`), theme (`ctx.theme`),
 and the handler payload (`ctx.data`).
-They also receive `ctx.ambiguous_width()`, the application's explicit
-East Asian Ambiguous character-width policy. Configure it at the rendering
-seam; narrow is the compatibility default and Standout does not infer a locale:
+They also receive `ctx.width_policy`, the width policy the render measures
+with: the East Asian Ambiguous character-width choice
+(`ctx.width_policy.ambiguous_width()`) and the table of exact glyph widths.
+Configure both on the builder; narrow with no glyph table is the compatibility
+default and Standout does not infer a locale:
 
 ```rust
-use standout::{AmbiguousWidth, cli::App};
+use standout::{AmbiguousWidth, GlyphWidths, cli::App};
 
 let app = App::builder()
     .ambiguous_width(AmbiguousWidth::Wide)
+    .glyph_widths(GlyphWidths::new([("⏲", 2)])?)
     .build()?;
 ```
+
+`App::width_policy()` returns the built policy. Every run, help page and
+`App::render_with` call uses it unless the `TargetProperties` it is given names
+a `width_policy` of its own.
 
 ## Topics
 

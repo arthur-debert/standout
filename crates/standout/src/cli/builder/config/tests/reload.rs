@@ -99,7 +99,7 @@ fn dispatch_from_returns_embedded_hot_reload_fallback_warnings() {
 #[test]
 fn a_never_color_policy_keeps_the_warning_block_plain_on_color_capable_stderr() {
     use crate::cli::CommandContextInput;
-    use crate::{AmbiguousWidth, ColorMode, IconMode, InputSources, TargetProperties};
+    use crate::{ColorMode, IconMode, InputSources, TargetProperties};
     use serde_json::json;
     use standout_render::warnings::render_block_for_target;
 
@@ -124,14 +124,13 @@ fn a_never_color_policy_keeps_the_warning_block_plain_on_color_capable_stderr() 
         stderr_color_capability: true,
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
-        ambiguous_width: AmbiguousWidth::Narrow,
-        glyph_widths: Default::default(),
+        width_policy: None,
     };
     let cmd = Command::new("app").subcommand(Command::new("list"));
     let result = app.run_with_sink(
         cmd,
         ["app", "list"],
-        target,
+        target.clone(),
         ColorPolicy::Never,
         InputSources::from_process(),
         crate::cli::StreamSink::new(Vec::new()),
@@ -146,7 +145,12 @@ fn a_never_color_policy_keeps_the_warning_block_plain_on_color_capable_stderr() 
         result.warnings()
     );
     let theme = crate::Theme::default();
-    let block = render_block_for_target(&theme, result.color_policy(), target, result.warnings());
+    let block = render_block_for_target(
+        &theme,
+        result.color_policy(),
+        target.clone(),
+        result.warnings(),
+    );
     assert!(
         !block.contains("\x1b["),
         "a never color policy must keep the warning block plain, got {block:?}"

@@ -174,8 +174,9 @@ That's it. `run()` drives the same dispatch path as production — same clap par
 
 For width-sensitive fixtures, run the same app with
 `.ambiguous_width(AmbiguousWidth::Narrow)` and
-`.ambiguous_width(AmbiguousWidth::Wide)`. Narrow is the compatibility default;
-the harness override makes either policy deterministic without locale guessing.
+`.ambiguous_width(AmbiguousWidth::Wide)`. Without an override the run measures
+with the width policy the app was built with; the override makes either policy
+deterministic without locale guessing.
 
 ### 4.1 Env vars
 
@@ -578,9 +579,11 @@ TestHarness::new()
     .fixture_bytes("data.bin", vec![1,2,3])
 
     // destination facts on TargetProperties (fixed defaults when unset:
-    // width None, ColorMode::Dark, IconMode::Classic, AmbiguousWidth::Narrow)
+    // width None, ColorMode::Dark, IconMode::Classic; the width policy is the app's)
     .terminal_width(80)
     .no_terminal_width()
+    .ambiguous_width(AmbiguousWidth::Wide)    // each replaces one setting of the app's
+    .glyph_widths(GlyphWidths::new([("⏲", 2)])?) // width policy for this run
     .color_capable_terminal()                 // all four facts: the ordinary TTY
     .stdout_is_terminal(true)                 // or set each fact on its own
     .stderr_is_terminal(true)

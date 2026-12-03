@@ -116,8 +116,7 @@ pub struct App {
     pub(crate) help_command_groups: Option<Vec<CommandGroup>>,
     pub(crate) help_handling: bool,
     pub(crate) help_word: bool,
-    pub(crate) ambiguous_width: crate::AmbiguousWidth,
-    pub(crate) glyph_widths: crate::GlyphWidths,
+    pub(crate) width_policy: crate::WidthCalculator,
     pub(crate) version: Option<String>,
     pub(crate) startup_warnings: Vec<String>,
     pub(crate) strict_style_tags: bool,
@@ -128,8 +127,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn width_calculator(&self) -> crate::WidthCalculator {
-        crate::WidthCalculator::new(self.ambiguous_width).with_glyph_widths(self.glyph_widths)
+    pub fn width_policy(&self) -> &crate::WidthCalculator {
+        &self.width_policy
     }
 
     pub fn builder() -> AppBuilder {
@@ -173,8 +172,7 @@ pub struct AppBuilder {
 
     pub(crate) help_word: bool,
 
-    pub(crate) ambiguous_width: crate::AmbiguousWidth,
-    pub(crate) glyph_widths: crate::GlyphWidths,
+    pub(crate) width_policy: crate::WidthCalculator,
 
     pub(crate) version: Option<String>,
 
@@ -226,8 +224,7 @@ impl AppBuilder {
             help_command_groups: None,
             help_handling: true,
             help_word: false,
-            ambiguous_width: crate::AmbiguousWidth::Narrow,
-            glyph_widths: Default::default(),
+            width_policy: Default::default(),
             version: None,
             startup_warnings: Vec::new(),
             strict_style_tags: false,

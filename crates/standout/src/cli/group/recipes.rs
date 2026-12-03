@@ -100,7 +100,7 @@ where
                     template_registry: template_registry.clone(),
                     representation: output_mode,
                     color_policy,
-                    target,
+                    target: target.clone(),
                     warnings: ctx
                         .extensions
                         .get::<standout_render::warnings::WarningBuffer>()

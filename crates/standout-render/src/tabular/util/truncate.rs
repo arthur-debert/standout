@@ -1,39 +1,5 @@
-use crate::width::VisibleTruncateAt;
-use crate::AmbiguousWidth;
-use standout_bbparser::StyledText;
-
-pub(crate) fn truncate_visible_end_with_policy(
-    s: &str,
-    max_width: usize,
-    ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
-) -> String {
-    policy
-        .into()
-        .truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::End)
-}
-
-pub(crate) fn truncate_visible_start_with_policy(
-    s: &str,
-    max_width: usize,
-    ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
-) -> String {
-    policy
-        .into()
-        .truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::Start)
-}
-
-pub(crate) fn truncate_visible_middle_with_policy(
-    s: &str,
-    max_width: usize,
-    ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
-) -> String {
-    policy
-        .into()
-        .truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::Middle)
-}
+use crate::tabular::TruncateAt;
+use crate::{AmbiguousWidth, WidthCalculator};
 
 pub fn truncate_end(s: &str, max_width: usize, ellipsis: &str) -> String {
     truncate_end_with_policy(s, max_width, ellipsis, AmbiguousWidth::Narrow)
@@ -43,15 +9,11 @@ pub fn truncate_end_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: impl Into<WidthCalculator>,
 ) -> String {
-    policy.into().truncate(
-        s,
-        max_width,
-        ellipsis,
-        VisibleTruncateAt::End,
-        StyledText::from_ansi,
-    )
+    policy
+        .into()
+        .truncate_display(s, max_width, ellipsis, TruncateAt::End)
 }
 
 pub fn truncate_start(s: &str, max_width: usize, ellipsis: &str) -> String {
@@ -62,15 +24,11 @@ pub fn truncate_start_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: impl Into<WidthCalculator>,
 ) -> String {
-    policy.into().truncate(
-        s,
-        max_width,
-        ellipsis,
-        VisibleTruncateAt::Start,
-        StyledText::from_ansi,
-    )
+    policy
+        .into()
+        .truncate_display(s, max_width, ellipsis, TruncateAt::Start)
 }
 
 pub fn truncate_middle(s: &str, max_width: usize, ellipsis: &str) -> String {
@@ -81,21 +39,24 @@ pub fn truncate_middle_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: impl Into<crate::WidthCalculator>,
+    policy: impl Into<WidthCalculator>,
 ) -> String {
-    policy.into().truncate(
-        s,
-        max_width,
-        ellipsis,
-        VisibleTruncateAt::Middle,
-        StyledText::from_ansi,
-    )
+    policy
+        .into()
+        .truncate_display(s, max_width, ellipsis, TruncateAt::Middle)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tabular::display_width;
+
+    #[test]
+    fn a_marker_wider_than_the_budget_is_itself_cut_to_fit() {
+        assert_eq!(truncate_end("hello world", 2, "..."), "..");
+        assert_eq!(truncate_start("hello world", 2, "..."), "..");
+        assert_eq!(truncate_middle("hello world", 2, "..."), "..");
+    }
 
     #[test]
     fn truncating_a_styled_value_closes_the_colour_it_cut() {
