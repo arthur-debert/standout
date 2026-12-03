@@ -37,10 +37,7 @@ const SINGLE_DEFINITIONS: [(&str, &str); 5] = [
         "fn validate_questionnaire_surface(",
         "crates/standout/src/cli/questionnaire.rs",
     ),
-    (
-        "fn take_prefix_to_display_width",
-        "crates/standout-render/src/tabular/util/truncate.rs",
-    ),
+    ("fn fitting_bytes(", "crates/standout-render/src/width.rs"),
 ];
 
 fn workspace_root() -> PathBuf {

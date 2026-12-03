@@ -113,6 +113,7 @@ fn fixed_target() -> standout::TargetProperties {
         color_scheme: standout::ColorMode::Dark,
         icon_mode: standout::IconMode::Classic,
         ambiguous_width: standout::AmbiguousWidth::Narrow,
+        glyph_widths: Default::default(),
     }
 }
 

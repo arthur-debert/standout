@@ -106,6 +106,7 @@ impl App {
     {
         let mut target = TargetProperties::detect();
         target.ambiguous_width = self.ambiguous_width;
+        target.glyph_widths = self.glyph_widths;
         let sources = InputSources::from_process();
         let sink = StreamSink::process_stdout();
         let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();

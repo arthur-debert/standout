@@ -9,7 +9,7 @@ pub(super) fn format_cell_with_policy(
     value: &str,
     width: usize,
     col: &Column,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
     let style_override = if col.style_from_value {
         Some(value)
@@ -37,8 +37,9 @@ pub(super) fn format_value_with_policy(
     align: Align,
     overflow: &Overflow,
     style: Option<&str>,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
+    let policy: crate::WidthCalculator = policy.into();
     if width == 0 {
         return String::new();
     }
@@ -75,7 +76,7 @@ pub(super) fn pad_visible_value(
     value: &str,
     width: usize,
     align: Align,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
     let padding = width.saturating_sub(visible_width_with_policy(value, policy));
     match align {

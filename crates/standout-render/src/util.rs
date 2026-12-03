@@ -33,9 +33,9 @@ pub fn truncate_to_width(s: &str, max_width: usize) -> String {
 pub fn truncate_to_width_with_policy(
     s: &str,
     max_width: usize,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    let calculator = crate::WidthCalculator::new(policy);
+    let calculator: crate::WidthCalculator = policy.into();
     if max_width == 0 && calculator.visible_width(s) > 0 {
         return "…".to_string();
     }

@@ -36,6 +36,7 @@ fn capable_target() -> TargetProperties {
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
         ambiguous_width: AmbiguousWidth::Narrow,
+        glyph_widths: Default::default(),
     }
 }
 

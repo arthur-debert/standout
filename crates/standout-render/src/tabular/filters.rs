@@ -24,7 +24,7 @@ pub fn register_tabular_filters(env: &mut Environment<'static>) {
 
 pub fn register_tabular_filters_with_policy(
     env: &mut Environment<'static>,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) {
     register_tabular_filters_with_source(env, RenderWidthSource::new(policy));
 }
@@ -82,7 +82,7 @@ pub(crate) fn register_tabular_filters_with_source(
                 &align,
                 &truncate,
                 &ellipsis,
-                col_policy.ambiguous_width(),
+                col_policy.calculator(),
             )))
         },
     );
@@ -90,7 +90,7 @@ pub(crate) fn register_tabular_filters_with_source(
     let pad_left_policy = widths.clone();
     env.add_filter("pad_left", move |value: Value, width: usize| -> Value {
         let text = stringify(&value).into_owned();
-        let visible_width = visible_width_with_policy(&text, pad_left_policy.ambiguous_width());
+        let visible_width = visible_width_with_policy(&text, pad_left_policy.calculator());
         if visible_width >= width {
             fragment(text)
         } else {
@@ -101,7 +101,7 @@ pub(crate) fn register_tabular_filters_with_source(
     let pad_right_policy = widths.clone();
     env.add_filter("pad_right", move |value: Value, width: usize| -> Value {
         let text = stringify(&value).into_owned();
-        let visible_width = visible_width_with_policy(&text, pad_right_policy.ambiguous_width());
+        let visible_width = visible_width_with_policy(&text, pad_right_policy.calculator());
         if visible_width >= width {
             fragment(text)
         } else {
@@ -112,7 +112,7 @@ pub(crate) fn register_tabular_filters_with_source(
     let pad_center_policy = widths.clone();
     env.add_filter("pad_center", move |value: Value, width: usize| -> Value {
         let text = stringify(&value).into_owned();
-        let visible_width = visible_width_with_policy(&text, pad_center_policy.ambiguous_width());
+        let visible_width = visible_width_with_policy(&text, pad_center_policy.calculator());
         if visible_width >= width {
             fragment(text)
         } else {
@@ -147,19 +147,19 @@ pub(crate) fn register_tabular_filters_with_source(
                     &text,
                     width,
                     ell,
-                    truncate_policy.ambiguous_width(),
+                    truncate_policy.calculator(),
                 ),
                 "middle" => truncate_visible_middle_with_policy(
                     &text,
                     width,
                     ell,
-                    truncate_policy.ambiguous_width(),
+                    truncate_policy.calculator(),
                 ),
                 _ => truncate_visible_end_with_policy(
                     &text,
                     width,
                     ell,
-                    truncate_policy.ambiguous_width(),
+                    truncate_policy.calculator(),
                 ),
             })
         },
@@ -167,7 +167,7 @@ pub(crate) fn register_tabular_filters_with_source(
 
     let display_policy = widths.clone();
     env.add_filter("display_width", move |value: Value| -> usize {
-        visible_width_with_policy(&stringify(&value), display_policy.ambiguous_width())
+        visible_width_with_policy(&stringify(&value), display_policy.calculator())
     });
 
     env.add_filter(
@@ -200,8 +200,9 @@ fn format_col_with_policy(
     align: &str,
     truncate: &str,
     ellipsis: &str,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
+    let policy: crate::WidthCalculator = policy.into();
     if width == 0 {
         return String::new();
     }
@@ -220,7 +221,12 @@ fn format_col_with_policy(
     }
 }
 
-fn pad_col_visible(text: &str, width: usize, align: &str, policy: crate::AmbiguousWidth) -> String {
+fn pad_col_visible(
+    text: &str,
+    width: usize,
+    align: &str,
+    policy: impl Into<crate::WidthCalculator>,
+) -> String {
     let padding = width.saturating_sub(visible_width_with_policy(text, policy));
     match align {
         "right" => format!("{}{}", " ".repeat(padding), text),

@@ -34,7 +34,7 @@ impl FlatDataSpec {
     pub fn resolve_widths_with_policy(
         &self,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> ResolvedWidths {
         self.prepared_text()
             .resolve_prepared_widths(total_width, policy)
@@ -43,7 +43,7 @@ impl FlatDataSpec {
     pub(crate) fn resolve_prepared_widths(
         &self,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> ResolvedWidths {
         self.resolve_widths_impl(total_width, None, policy)
     }
@@ -60,7 +60,7 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         data: &[Vec<S>],
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> ResolvedWidths {
         let data: Vec<Vec<_>> = data
             .iter()
@@ -78,8 +78,9 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         data: &[Vec<S>],
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> ResolvedWidths {
+        let policy: crate::WidthCalculator = policy.into();
         let measured = self.measure_columns(data, policy);
         self.resolve_prepared_widths_measured(total_width, &measured, policy)
     }
@@ -87,8 +88,9 @@ impl FlatDataSpec {
     pub(crate) fn measure_columns<S: AsRef<str>>(
         &self,
         data: &[Vec<S>],
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> Vec<usize> {
+        let policy: crate::WidthCalculator = policy.into();
         let mut max_data_widths: Vec<usize> = vec![0; self.columns.len()];
 
         for row in data {
@@ -107,7 +109,7 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         measured: &[usize],
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> ResolvedWidths {
         self.resolve_widths_impl(total_width, Some(measured), policy)
     }
@@ -116,7 +118,7 @@ impl FlatDataSpec {
         &self,
         total_width: usize,
         data_widths: Option<&[usize]>,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> ResolvedWidths {
         if self.columns.is_empty() {
             return ResolvedWidths { widths: vec![] };

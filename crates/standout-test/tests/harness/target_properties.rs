@@ -30,6 +30,21 @@ fn list_command() -> Command {
 }
 #[test]
 #[serial]
+fn glyph_widths_default_to_the_app_and_can_be_replaced_for_one_run() {
+    let widths = standout::GlyphWidths::new(&[("⏲", 2)]).unwrap();
+    let app = build_echo_app_with_glyphs("echo-width", widths);
+    for (harness, expected) in [
+        (TestHarness::new(), "4"),
+        (TestHarness::new().glyph_widths(Default::default()), "2"),
+        (TestHarness::new(), "4"),
+    ] {
+        harness
+            .run(&app, echo_command(), ["app", "echo", "⏲⏲"])
+            .assert_stdout_eq(expected);
+    }
+}
+#[test]
+#[serial]
 fn ambiguous_width_policy_can_be_injected_for_the_same_app_fixture() {
     let app = build_echo_app("echo-width");
     let narrow = TestHarness::new()

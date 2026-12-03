@@ -10,8 +10,9 @@ fn resolve_sub_widths_with_policy(
     sub_cols: &SubColumns,
     values: &[&str],
     parent_width: usize,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> Vec<usize> {
+    let policy: crate::WidthCalculator = policy.into();
     let sep_width = visible_width_with_policy(&sub_cols.separator, policy);
     let n = sub_cols.columns.len();
     let mut widths = vec![0usize; n];
@@ -88,8 +89,9 @@ pub(super) fn format_sub_cells_with_policy(
     sub_cols: &SubColumns,
     values: &[&str],
     parent_width: usize,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
+    let policy: crate::WidthCalculator = policy.into();
     if parent_width == 0 {
         return String::new();
     }

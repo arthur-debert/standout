@@ -48,7 +48,7 @@ pub use output::{
 pub use projection::{
     CsvProjection, CsvProjectionBuilder, ProjectionError, StructuredOutputProjection,
 };
-pub use width::{AmbiguousWidth, WidthCalculator};
+pub use width::{AmbiguousWidth, GlyphWidthError, GlyphWidths, WidthCalculator};
 
 pub use request::{
     default_template_engine, render_request, render_request_split, ColorPolicy, RenderRequest,

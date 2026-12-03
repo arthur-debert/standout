@@ -25,6 +25,7 @@ pub struct Renderer {
     representation: Representation,
     color_policy: ColorPolicy,
     ambiguous_width: AmbiguousWidth,
+    glyph_widths: crate::GlyphWidths,
     icon_mode: Option<crate::IconMode>,
     color_scheme: Option<crate::ColorMode>,
 }
@@ -56,9 +57,15 @@ impl Renderer {
             representation,
             color_policy: ColorPolicy::Auto,
             ambiguous_width: AmbiguousWidth::Narrow,
+            glyph_widths: Default::default(),
             icon_mode: None,
             color_scheme: None,
         })
+    }
+
+    pub fn with_glyph_widths(mut self, widths: crate::GlyphWidths) -> Self {
+        self.glyph_widths = widths;
+        self
     }
 
     pub fn set_ambiguous_width(&mut self, policy: AmbiguousWidth) {
@@ -191,6 +198,7 @@ impl Renderer {
 
         let mut target = TargetProperties::detect();
         target.ambiguous_width = self.ambiguous_width;
+        target.glyph_widths = self.glyph_widths;
         if let Some(icon_mode) = self.icon_mode {
             target.icon_mode = icon_mode;
         }
@@ -746,6 +754,34 @@ mod tests {
             )
             .unwrap();
         assert_eq!(output, "hi");
+    }
+
+    #[test]
+    fn glyph_widths_reach_width_padding_truncation_and_measured_table_columns() {
+        let mut renderer = Renderer::with_output(Theme::new(), Representation::Human)
+            .unwrap()
+            .with_color_policy(ColorPolicy::Never)
+            .with_glyph_widths(crate::GlyphWidths::new(&[("⏲", 2)]).unwrap());
+        let template = concat!(
+            "{% set cell = msg | style_as('tone') %}",
+            "{{ cell | display_width }}|{{ cell | pad_right(5) }}|",
+            "{{ cell | truncate_at(3) }}|",
+            "{% set t = tabular([{'width': {'min': 1}}, {'width': 'fill'}], rows=[[cell, 'x']], separator='', width=10) %}",
+            "{{ t.row(['q', 'x']) | trim }}"
+        );
+        renderer.add_template("width", template).unwrap();
+        for (msg, expected) in [
+            ("⌚︎", "1|⌚︎    |⌚︎|qx"),
+            ("✈️", "2|✈️   |✈️|q x"),
+            ("⏲⏲", "4|⏲⏲ |⏲…|q   x"),
+        ] {
+            assert_eq!(
+                renderer
+                    .render("width", &crate::test_data!({"msg":msg}))
+                    .unwrap(),
+                expected
+            );
+        }
     }
 
     #[test]

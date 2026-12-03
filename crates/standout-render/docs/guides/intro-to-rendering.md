@@ -149,6 +149,7 @@ let request = RenderRequest {
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
         ambiguous_width: AmbiguousWidth::Narrow,
+        glyph_widths: Default::default(),
     },
     engine: default_template_engine(),
     registry: None,

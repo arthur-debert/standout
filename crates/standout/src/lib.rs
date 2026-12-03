@@ -45,7 +45,7 @@ pub use standout_render::{
 pub use standout_render::{
     open_output_file, write_binary_output, write_output, OutputDestination, Representation,
 };
-pub use standout_render::{AmbiguousWidth, WidthCalculator};
+pub use standout_render::{AmbiguousWidth, GlyphWidthError, GlyphWidths, WidthCalculator};
 pub use standout_render::{
     CsvProjection, CsvProjectionBuilder, ProjectionError, StructuredOutputProjection,
 };

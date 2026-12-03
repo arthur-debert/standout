@@ -34,9 +34,14 @@ pub struct TargetProperties {
     // Not a detected terminal fact: `detect` defaults this to `Narrow`, and
     // `App::run` overwrites it with the application's configured policy.
     pub ambiguous_width: AmbiguousWidth,
+    pub glyph_widths: crate::GlyphWidths,
 }
 
 impl TargetProperties {
+    pub fn width_calculator(&self) -> crate::WidthCalculator {
+        crate::WidthCalculator::new(self.ambiguous_width).with_glyph_widths(self.glyph_widths)
+    }
+
     pub fn detect() -> Self {
         Self {
             width: probe_terminal_width(),
@@ -47,6 +52,7 @@ impl TargetProperties {
             color_scheme: probe_color_mode(),
             icon_mode: probe_icon_mode(),
             ambiguous_width: AmbiguousWidth::Narrow,
+            glyph_widths: Default::default(),
         }
     }
 }
@@ -248,6 +254,7 @@ fn render_context_from_request(request: &RenderRequest) -> RenderContext<'_> {
         &request.theme,
         &request.data,
     );
+    ctx.glyph_widths = request.target.glyph_widths;
     for (key, value) in &request.extras {
         if key == "standout.ambiguous_width" {
             continue;
@@ -275,6 +282,7 @@ mod tests {
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::Classic,
             ambiguous_width: AmbiguousWidth::Narrow,
+            glyph_widths: Default::default(),
         }
     }
 
@@ -877,6 +885,7 @@ mod tests {
                 color_scheme: ColorMode::Dark,
                 icon_mode: IconMode::Classic,
                 ambiguous_width: AmbiguousWidth::Narrow,
+                glyph_widths: Default::default(),
             },
             engine: crate::default_template_engine(),
             registry: None,

@@ -1,11 +1,14 @@
-use super::truncate::{take_prefix_to_display_width, truncate_to_display_width};
 use crate::{AmbiguousWidth, WidthCalculator};
 
 pub fn wrap(s: &str, width: usize) -> Vec<String> {
     wrap_with_policy(s, width, AmbiguousWidth::Narrow)
 }
 
-pub fn wrap_with_policy(s: &str, width: usize, policy: AmbiguousWidth) -> Vec<String> {
+pub fn wrap_with_policy(
+    s: &str,
+    width: usize,
+    policy: impl Into<crate::WidthCalculator>,
+) -> Vec<String> {
     wrap_indent_with_policy(s, width, 0, policy)
 }
 
@@ -17,155 +20,122 @@ pub fn wrap_indent_with_policy(
     s: &str,
     width: usize,
     indent: usize,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> Vec<String> {
-    let calculator = WidthCalculator::new(policy);
+    let visible = console::strip_ansi_codes(s);
+    wrap_ranges(&visible, width, indent, policy.into(), |range| {
+        if visible.len() == s.len() {
+            return s[range].to_owned();
+        }
+        let start = raw_offset(s, range.start, false);
+        let word_end =
+            range.end == visible.len() || visible[range.end..].starts_with(char::is_whitespace);
+        let end = raw_offset(s, range.end, word_end);
+        s[start..end].to_owned()
+    })
+}
+
+fn raw_offset(s: &str, mut visible_offset: usize, include_escapes: bool) -> usize {
+    for unit in standout_bbparser::ansi::ansi_units(s) {
+        if !include_escapes && visible_offset == 0 {
+            return unit.offset;
+        }
+        if !unit.is_escape {
+            if visible_offset < unit.text.len() {
+                return unit.offset + visible_offset;
+            }
+            visible_offset -= unit.text.len();
+        }
+    }
+    s.len()
+}
+
+pub(super) fn wrap_ranges(
+    text: &str,
+    width: usize,
+    indent: usize,
+    calculator: WidthCalculator,
+    select: impl Fn(std::ops::Range<usize>) -> String,
+) -> Vec<String> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut words = Vec::new();
+    let mut start = None;
+    for (offset, glyph) in text.grapheme_indices(true) {
+        if glyph.starts_with(char::is_whitespace) {
+            if let Some(start) = start.take() {
+                words.push(start..offset);
+            }
+        } else {
+            start.get_or_insert(offset);
+        }
+    }
+    if let Some(start) = start {
+        words.push(start..text.len());
+    }
+    let (Some(first), Some(last)) = (words.first(), words.last()) else {
+        return vec![];
+    };
     if width == 0 {
         return vec![];
     }
-
-    let s = s.trim();
-    if s.is_empty() {
-        return vec![];
-    }
-
-    if calculator.display_width(s) <= width {
-        return vec![s.to_string()];
+    let trimmed = first.start..last.end;
+    if calculator.text_width(&text[trimmed.clone()]) <= width {
+        return vec![select(trimmed)];
     }
 
     let mut lines = Vec::new();
-    let mut current_line = String::new();
-    let mut current_width = 0;
-    let mut is_first_line = true;
-
-    for word in s.split_whitespace() {
-        let word_width = calculator.display_width(word);
-        let effective_width = if is_first_line {
-            width
-        } else {
-            width.saturating_sub(indent)
-        };
-
-        if word_width > effective_width {
-            if !current_line.is_empty() {
-                lines.push(current_line);
-                current_line = String::new();
-                current_width = 0;
-                is_first_line = false;
+    let mut line = String::new();
+    let mut used = 0;
+    let marker_width = calculator.text_width("…");
+    for mut word in words {
+        let word_width = calculator.text_width(&text[word.clone()]);
+        if !line.is_empty() {
+            if used + 1 + word_width <= width {
+                line.push(' ');
+                line.push_str(&select(word));
+                used += 1 + word_width;
+                continue;
             }
-
-            let broken = break_long_word(word, effective_width, indent, is_first_line, calculator);
-            let broken_len = broken.len();
-            for (i, part) in broken.into_iter().enumerate() {
-                if i == 0 && is_first_line {
-                    lines.push(part);
-                    is_first_line = false;
-                } else if i < broken_len - 1 {
-                    lines.push(part);
-                } else {
-                    current_line = part;
-                    current_width = calculator.display_width(&current_line);
+            lines.push(std::mem::take(&mut line));
+        }
+        while !word.is_empty() {
+            let indent = if lines.is_empty() {
+                0
+            } else {
+                indent.min(width)
+            };
+            let capacity = width - indent;
+            let remaining = &text[word.clone()];
+            let fitting = calculator.prefix_bytes(remaining, capacity);
+            if fitting == remaining.len() {
+                let remaining_width = calculator.text_width(remaining);
+                line = " ".repeat(indent) + &select(word.clone());
+                used = indent + remaining_width;
+                break;
+            }
+            let budget = capacity.saturating_sub(marker_width);
+            let marked = calculator.prefix_bytes(remaining, budget);
+            let count = if marked > 0 { marked } else { fitting };
+            if count == 0 {
+                if marker_width <= capacity {
+                    lines.push(" ".repeat(indent) + "…");
                 }
+                // An indivisible glyph wider than the column cannot be emitted.
+                word.start += remaining.graphemes(true).next().unwrap().len();
+                continue;
             }
-            continue;
-        }
-
-        let needed_width = if current_line.is_empty() {
-            word_width
-        } else {
-            current_width + 1 + word_width // +1 for space
-        };
-
-        if needed_width <= effective_width {
-            if !current_line.is_empty() {
-                current_line.push(' ');
-                current_width += 1;
+            let mut part = " ".repeat(indent) + &select(word.start..word.start + count);
+            if marked > 0 && marker_width <= capacity {
+                part.push('…');
             }
-            current_line.push_str(word);
-            current_width += word_width;
-        } else {
-            if !current_line.is_empty() {
-                lines.push(current_line);
-            }
-            is_first_line = false;
-
-            let indent_str: String = " ".repeat(indent);
-            current_line = format!("{}{}", indent_str, word);
-            current_width = indent + word_width;
+            lines.push(part);
+            word.start += count;
         }
     }
-
-    if !current_line.is_empty() {
-        lines.push(current_line);
+    if !line.is_empty() {
+        lines.push(line);
     }
-
-    if lines.is_empty() && !s.is_empty() {
-        lines.push(truncate_to_display_width(s, width, calculator));
-    }
-
     lines
-}
-
-fn break_long_word(
-    word: &str,
-    width: usize,
-    indent: usize,
-    is_first: bool,
-    calculator: WidthCalculator,
-) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut remaining = word;
-    let mut first_part = is_first;
-
-    while !remaining.is_empty() {
-        let effective_width = if first_part {
-            width
-        } else {
-            width.saturating_sub(indent)
-        };
-
-        if effective_width == 0 {
-            break;
-        }
-
-        let remaining_width = calculator.display_width(remaining);
-        if remaining_width <= effective_width {
-            let prefix = if first_part {
-                String::new()
-            } else {
-                " ".repeat(indent)
-            };
-            parts.push(format!("{}{}", prefix, remaining));
-            break;
-        }
-
-        let break_width = effective_width.saturating_sub(1); // -1 for "…"
-        if break_width == 0 {
-            let prefix = if first_part {
-                String::new()
-            } else {
-                " ".repeat(indent)
-            };
-            parts.push(format!("{}…", prefix));
-            break;
-        }
-
-        let prefix = if first_part {
-            String::new()
-        } else {
-            " ".repeat(indent)
-        };
-        let (truncated, consumed_bytes) =
-            take_prefix_to_display_width(remaining, break_width, calculator);
-        parts.push(format!("{}{}…", prefix, truncated));
-
-        // Advance by source bytes, not output characters: ANSI controls are
-        // preserved in the selected prefix but occupy no display columns.
-        remaining = &remaining[consumed_bytes..];
-        first_part = false;
-    }
-
-    parts
 }
 
 #[cfg(test)]

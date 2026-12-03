@@ -130,6 +130,7 @@ impl App {
     ) -> crate::TargetProperties {
         let mut target = target.unwrap_or_else(crate::TargetProperties::detect);
         target.ambiguous_width = self.ambiguous_width;
+        target.glyph_widths = self.glyph_widths;
         target
     }
 

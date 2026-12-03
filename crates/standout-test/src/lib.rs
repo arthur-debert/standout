@@ -48,6 +48,7 @@ pub struct TestHarness {
     fixtures: Vec<(PathBuf, Vec<u8>)>,
     terminal_width: Option<Option<usize>>,
     ambiguous_width: Option<AmbiguousWidth>,
+    glyph_widths: Option<standout::GlyphWidths>,
     color_policy: ColorPolicy,
     stdout_is_terminal: bool,
     stderr_is_terminal: bool,
@@ -71,6 +72,7 @@ impl TestHarness {
             fixtures: Vec::new(),
             terminal_width: None,
             ambiguous_width: None,
+            glyph_widths: None,
             color_policy: ColorPolicy::Auto,
             stdout_is_terminal: false,
             stderr_is_terminal: false,
@@ -101,6 +103,11 @@ impl TestHarness {
         self.terminal_width = Some(None);
         self
     }
+    pub fn glyph_widths(mut self, widths: standout::GlyphWidths) -> Self {
+        self.glyph_widths = Some(widths);
+        self
+    }
+
     pub fn ambiguous_width(mut self, policy: AmbiguousWidth) -> Self {
         self.ambiguous_width = Some(policy);
         self
@@ -268,7 +275,7 @@ impl TestHarness {
         if let Some(spelling) = self.output_mode.and_then(output_mode_flag) {
             argv.push(format!("--{}={}", self.output_flag_name, spelling).into());
         }
-        let target = self.target_properties();
+        let target = self.target_properties(app.width_calculator());
         let captured = StreamCapture::default();
         let sink = StreamSink::new(captured.clone());
         let run = app.run_with_sink(cmd, argv, target, self.color_policy, sources, sink.clone());
@@ -318,7 +325,7 @@ impl TestHarness {
             _restore: restore,
         }
     }
-    fn target_properties(&self) -> TargetProperties {
+    fn target_properties(&self, defaults: standout::WidthCalculator) -> TargetProperties {
         TargetProperties {
             width: self.terminal_width.flatten(),
             stdout_is_terminal: self.stdout_is_terminal,
@@ -327,7 +334,8 @@ impl TestHarness {
             stderr_color_capability: self.stderr_color_capability,
             color_scheme: self.color_scheme.unwrap_or(ColorMode::Dark),
             icon_mode: self.icon_mode.unwrap_or(IconMode::Classic),
-            ambiguous_width: self.ambiguous_width.unwrap_or(AmbiguousWidth::Narrow),
+            ambiguous_width: self.ambiguous_width.unwrap_or(defaults.policy()),
+            glyph_widths: self.glyph_widths.unwrap_or(defaults.glyph_widths()),
         }
     }
 }
@@ -356,7 +364,7 @@ mod target_properties_defaults {
     use super::*;
     #[test]
     fn unset_destination_facts_are_the_documented_fixed_defaults() {
-        let target = TestHarness::new().target_properties();
+        let target = TestHarness::new().target_properties(Default::default());
         assert_eq!(target.width, None);
         assert!(!target.stdout_is_terminal);
         assert!(!target.stderr_is_terminal);
@@ -374,7 +382,7 @@ mod target_properties_defaults {
             .color_scheme(ColorMode::Light)
             .icon_mode(IconMode::NerdFont)
             .ambiguous_width(AmbiguousWidth::Wide)
-            .target_properties();
+            .target_properties(Default::default());
         assert_eq!(target.width, Some(42));
         assert!(target.stdout_is_terminal);
         assert!(target.stderr_is_terminal);
@@ -388,7 +396,7 @@ mod target_properties_defaults {
     fn each_destination_fact_moves_alone() {
         let stdout_only = TestHarness::new()
             .stdout_is_terminal(true)
-            .target_properties();
+            .target_properties(Default::default());
         assert!(stdout_only.stdout_is_terminal);
         assert!(!stdout_only.stderr_is_terminal);
         assert!(!stdout_only.stdout_color_capability);
@@ -397,13 +405,13 @@ mod target_properties_defaults {
         let colorless_terminal = TestHarness::new()
             .stdout_is_terminal(true)
             .stderr_is_terminal(true)
-            .target_properties();
+            .target_properties(Default::default());
         assert!(colorless_terminal.stdout_is_terminal);
         assert!(!colorless_terminal.stdout_color_capability);
 
         let stderr_only = TestHarness::new()
             .stderr_color_capability(true)
-            .target_properties();
+            .target_properties(Default::default());
         assert!(stderr_only.stderr_color_capability);
         assert!(!stderr_only.stdout_color_capability);
         assert!(!stderr_only.stderr_is_terminal);

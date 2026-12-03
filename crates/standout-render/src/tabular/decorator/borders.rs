@@ -119,25 +119,17 @@ impl BorderChars {
 
 impl Table {
     pub(super) fn rebuild_formatter(&mut self) {
-        let policy = self.formatter.ambiguous_width();
+        let policy = self.formatter.calculator();
         let mut formatter_width = self.requested_width;
 
-        // Preserve the legacy Narrow layout exactly. Under Wide, Unicode border
-        // glyphs occupy two cells, so the requested table width becomes a hard
-        // maximum and the formatter receives the remaining interior width.
-        if policy == AmbiguousWidth::Wide
-            && matches!(
-                self.border,
-                BorderStyle::Light
-                    | BorderStyle::Heavy
-                    | BorderStyle::Double
-                    | BorderStyle::Rounded
-            )
-        {
-            let calculator = WidthCalculator::new(policy);
-            let vertical = self.border.chars().vertical;
-            formatter_width =
-                formatter_width.saturating_sub(calculator.char_width(vertical).saturating_mul(2));
+        let vertical = self.border.chars().vertical;
+        let vertical_width = policy.char_width(vertical);
+        let custom_vertical =
+            vertical_width != crate::WidthCalculator::new(policy.policy()).char_width(vertical);
+        let wide_border = policy.policy() == AmbiguousWidth::Wide
+            && !matches!(self.border, BorderStyle::Ascii | BorderStyle::None);
+        if self.border != BorderStyle::None && (wide_border || custom_vertical) {
+            formatter_width = formatter_width.saturating_sub(vertical_width * 2);
         }
 
         self.formatter = match &self.data_widths {
@@ -154,7 +146,9 @@ impl Table {
             }
             None => TabularFormatter::from_prepared_spec(&self.spec, formatter_width, policy),
         };
-        if policy == AmbiguousWidth::Wide && self.border != BorderStyle::None {
+        if (policy.policy() == AmbiguousWidth::Wide || custom_vertical)
+            && self.border != BorderStyle::None
+        {
             self.formatter.limit_to_width(formatter_width);
         }
     }
@@ -194,14 +188,16 @@ impl Table {
             LineType::Bottom => (chars.bottom_left, chars.bottom_t, chars.bottom_right),
         };
 
-        let horizontal_width = WidthCalculator::new(self.formatter.ambiguous_width())
-            .char_width(chars.horizontal)
-            .max(1);
+        let calculator = self.formatter.calculator();
+        let row_width = total_content + 2 * calculator.char_width(chars.vertical);
+        let interior =
+            row_width.saturating_sub(calculator.char_width(left) + calculator.char_width(right));
+        let horizontal_width = calculator.char_width(chars.horizontal);
+        let count = interior.checked_div(horizontal_width).unwrap_or(0);
         format!(
             "{}{}{}",
             left,
-            std::iter::repeat_n(chars.horizontal, total_content / horizontal_width)
-                .collect::<String>(),
+            std::iter::repeat_n(chars.horizontal, count).collect::<String>(),
             right
         )
     }

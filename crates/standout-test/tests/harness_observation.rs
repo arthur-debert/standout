@@ -279,6 +279,7 @@ fn warning_block_uses_the_app_theme_not_theme_default() {
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
         ambiguous_width: AmbiguousWidth::Narrow,
+        glyph_widths: Default::default(),
     };
     let expected = render_block_for_target(&theme, ColorPolicy::Auto, target, result.warnings());
     assert_eq!(
