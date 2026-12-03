@@ -38,7 +38,11 @@ impl Decorations {
         self.overhead_with_policy(num_columns, crate::AmbiguousWidth::Narrow)
     }
 
-    pub fn overhead_with_policy(&self, num_columns: usize, policy: crate::AmbiguousWidth) -> usize {
+    pub fn overhead_with_policy(
+        &self,
+        num_columns: usize,
+        policy: impl Into<crate::WidthCalculator>,
+    ) -> usize {
         self.prepared_text().prepared_overhead(num_columns, policy)
     }
 
@@ -53,8 +57,9 @@ impl Decorations {
     pub(crate) fn prepared_overhead(
         &self,
         num_columns: usize,
-        policy: crate::AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> usize {
+        let policy: crate::WidthCalculator = policy.into();
         use crate::tabular::visible_width_with_policy;
         let prefix_width = visible_width_with_policy(&self.row_prefix, policy);
         let suffix_width = visible_width_with_policy(&self.row_suffix, policy);

@@ -22,6 +22,7 @@ pub fn render_with_context<T: Serialize>(
     let mut target = TargetProperties::detect();
     target.width = render_context.terminal_width;
     target.ambiguous_width = render_context.ambiguous_width();
+    target.glyph_widths = render_context.glyph_widths;
     let named = template_registry.is_some_and(|registry| registry.get_content(template).is_ok());
     let template_ref = if named {
         TemplateRef::Named(template.to_string())

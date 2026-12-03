@@ -87,6 +87,7 @@ fn run(command: &str, output: Option<&str>, color: ColorPolicy) -> CompletedRun 
             color_scheme: ColorMode::Dark,
             icon_mode: IconMode::Classic,
             ambiguous_width: AmbiguousWidth::Narrow,
+            glyph_widths: Default::default(),
         },
         color,
         InputSources::from_process(),

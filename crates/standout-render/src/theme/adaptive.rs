@@ -47,6 +47,7 @@ mod tests {
             color_scheme,
             icon_mode: crate::IconMode::Classic,
             ambiguous_width: crate::AmbiguousWidth::Narrow,
+            glyph_widths: Default::default(),
         }
     }
 

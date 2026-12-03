@@ -34,6 +34,16 @@ pub trait TemplateEngine {
         self.render_template_with_width(template, data, policy)
     }
 
+    fn render_template_with_width_calculator(
+        &self,
+        template: &str,
+        data: &standout_types::RenderData,
+        terminal_width: Option<usize>,
+        policy: crate::WidthCalculator,
+    ) -> Result<String, RenderError> {
+        self.render_template_with_render_widths(template, data, terminal_width, policy.policy())
+    }
+
     fn add_template(&mut self, name: &str, source: &str) -> Result<(), RenderError>;
 
     fn render_named(
@@ -59,6 +69,16 @@ pub trait TemplateEngine {
         policy: AmbiguousWidth,
     ) -> Result<String, RenderError> {
         self.render_named_with_width(name, data, policy)
+    }
+
+    fn render_named_with_width_calculator(
+        &self,
+        name: &str,
+        data: &standout_types::RenderData,
+        terminal_width: Option<usize>,
+        policy: crate::WidthCalculator,
+    ) -> Result<String, RenderError> {
+        self.render_named_with_render_widths(name, data, terminal_width, policy.policy())
     }
 
     fn has_template(&self, name: &str) -> bool;
@@ -89,6 +109,23 @@ pub trait TemplateEngine {
         policy: AmbiguousWidth,
     ) -> Result<String, RenderError> {
         self.render_with_context_and_width(template, data, context, policy)
+    }
+
+    fn render_with_context_and_width_calculator(
+        &self,
+        template: &str,
+        data: &standout_types::RenderData,
+        context: HashMap<String, standout_types::RenderData>,
+        terminal_width: Option<usize>,
+        policy: crate::WidthCalculator,
+    ) -> Result<String, RenderError> {
+        self.render_with_context_and_render_widths(
+            template,
+            data,
+            context,
+            terminal_width,
+            policy.policy(),
+        )
     }
 
     fn supports_includes(&self) -> bool;
@@ -141,8 +178,12 @@ impl TemplateEngine for MiniJinjaEngine {
         template: &str,
         data: &standout_types::RenderData,
     ) -> Result<String, RenderError> {
-        let _widths = self.render_widths.scoped(AmbiguousWidth::Narrow, None);
-        self.render_template_inner(template, data)
+        self.render_template_with_width_calculator(
+            template,
+            data,
+            None,
+            AmbiguousWidth::Narrow.into(),
+        )
     }
 
     fn render_template_with_width(
@@ -151,8 +192,7 @@ impl TemplateEngine for MiniJinjaEngine {
         data: &standout_types::RenderData,
         policy: AmbiguousWidth,
     ) -> Result<String, RenderError> {
-        let _widths = self.render_widths.scoped(policy, None);
-        self.render_template_inner(template, data)
+        self.render_template_with_width_calculator(template, data, None, policy.into())
     }
 
     fn render_template_with_render_widths(
@@ -161,6 +201,16 @@ impl TemplateEngine for MiniJinjaEngine {
         data: &standout_types::RenderData,
         terminal_width: Option<usize>,
         policy: AmbiguousWidth,
+    ) -> Result<String, RenderError> {
+        self.render_template_with_width_calculator(template, data, terminal_width, policy.into())
+    }
+
+    fn render_template_with_width_calculator(
+        &self,
+        template: &str,
+        data: &standout_types::RenderData,
+        terminal_width: Option<usize>,
+        policy: crate::WidthCalculator,
     ) -> Result<String, RenderError> {
         let _widths = self.render_widths.scoped(policy, terminal_width);
         self.render_template_inner(template, data)
@@ -177,8 +227,7 @@ impl TemplateEngine for MiniJinjaEngine {
         name: &str,
         data: &standout_types::RenderData,
     ) -> Result<String, RenderError> {
-        let _widths = self.render_widths.scoped(AmbiguousWidth::Narrow, None);
-        self.render_named_inner(name, data)
+        self.render_named_with_width_calculator(name, data, None, AmbiguousWidth::Narrow.into())
     }
 
     fn render_named_with_width(
@@ -187,8 +236,7 @@ impl TemplateEngine for MiniJinjaEngine {
         data: &standout_types::RenderData,
         policy: AmbiguousWidth,
     ) -> Result<String, RenderError> {
-        let _widths = self.render_widths.scoped(policy, None);
-        self.render_named_inner(name, data)
+        self.render_named_with_width_calculator(name, data, None, policy.into())
     }
 
     fn render_named_with_render_widths(
@@ -197,6 +245,16 @@ impl TemplateEngine for MiniJinjaEngine {
         data: &standout_types::RenderData,
         terminal_width: Option<usize>,
         policy: AmbiguousWidth,
+    ) -> Result<String, RenderError> {
+        self.render_named_with_width_calculator(name, data, terminal_width, policy.into())
+    }
+
+    fn render_named_with_width_calculator(
+        &self,
+        name: &str,
+        data: &standout_types::RenderData,
+        terminal_width: Option<usize>,
+        policy: crate::WidthCalculator,
     ) -> Result<String, RenderError> {
         let _widths = self.render_widths.scoped(policy, terminal_width);
         self.render_named_inner(name, data)
@@ -212,8 +270,13 @@ impl TemplateEngine for MiniJinjaEngine {
         data: &standout_types::RenderData,
         context: HashMap<String, standout_types::RenderData>,
     ) -> Result<String, RenderError> {
-        let _widths = self.render_widths.scoped(AmbiguousWidth::Narrow, None);
-        self.render_with_context_inner(template, data, context)
+        self.render_with_context_and_width_calculator(
+            template,
+            data,
+            context,
+            None,
+            AmbiguousWidth::Narrow.into(),
+        )
     }
 
     fn render_with_context_and_width(
@@ -223,8 +286,7 @@ impl TemplateEngine for MiniJinjaEngine {
         context: HashMap<String, standout_types::RenderData>,
         policy: AmbiguousWidth,
     ) -> Result<String, RenderError> {
-        let _widths = self.render_widths.scoped(policy, None);
-        self.render_with_context_inner(template, data, context)
+        self.render_with_context_and_width_calculator(template, data, context, None, policy.into())
     }
 
     fn render_with_context_and_render_widths(
@@ -234,6 +296,23 @@ impl TemplateEngine for MiniJinjaEngine {
         context: HashMap<String, standout_types::RenderData>,
         terminal_width: Option<usize>,
         policy: AmbiguousWidth,
+    ) -> Result<String, RenderError> {
+        self.render_with_context_and_width_calculator(
+            template,
+            data,
+            context,
+            terminal_width,
+            policy.into(),
+        )
+    }
+
+    fn render_with_context_and_width_calculator(
+        &self,
+        template: &str,
+        data: &standout_types::RenderData,
+        context: HashMap<String, standout_types::RenderData>,
+        terminal_width: Option<usize>,
+        policy: crate::WidthCalculator,
     ) -> Result<String, RenderError> {
         let _widths = self.render_widths.scoped(policy, terminal_width);
         self.render_with_context_inner(template, data, context)
@@ -301,7 +380,10 @@ pub fn register_filters(env: &mut Environment<'static>) {
     register_filters_with_policy(env, AmbiguousWidth::Narrow);
 }
 
-pub fn register_filters_with_policy(env: &mut Environment<'static>, policy: AmbiguousWidth) {
+pub fn register_filters_with_policy(
+    env: &mut Environment<'static>,
+    policy: impl Into<crate::WidthCalculator>,
+) {
     register_filters_with_source(env, RenderWidthSource::new(policy));
 }
 

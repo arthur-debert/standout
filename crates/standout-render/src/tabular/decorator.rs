@@ -7,7 +7,7 @@ use crate::template::presentation::{escape_text, fragment, markup, parse_markup}
 fn stringify(value: &minijinja::Value) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(markup(value))
 }
-use crate::{AmbiguousWidth, FormattedText, WidthCalculator};
+use crate::{AmbiguousWidth, FormattedText};
 
 mod borders;
 mod template_object;
@@ -66,7 +66,7 @@ impl Table {
     pub fn with_ambiguous_width(
         spec: TabularSpec,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> Self {
         Self::from_prepared_spec(spec.prepared_text(), total_width, policy)
     }
@@ -74,7 +74,7 @@ impl Table {
     pub(crate) fn from_prepared_spec(
         spec: TabularSpec,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> Self {
         let formatter = TabularFormatter::from_prepared_spec(&spec, total_width, policy);
         Table {
@@ -98,7 +98,7 @@ impl Table {
     pub fn from_spec_with_ambiguous_width(
         spec: &FlatDataSpec,
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> Self {
         Self::with_ambiguous_width(spec.clone(), total_width, policy)
     }
@@ -109,7 +109,7 @@ impl Table {
 
     pub fn from_type_with_ambiguous_width<T: Tabular>(
         total_width: usize,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> Self {
         let spec = T::tabular_spec();
         Self::with_ambiguous_width(spec, total_width, policy)
@@ -123,7 +123,7 @@ impl Table {
 
     /// Resizes every `Bounded` column to the widest cell `data` holds for it.
     pub(crate) fn sized_to_data<S: AsRef<str>>(mut self, data: &[Vec<S>]) -> Self {
-        let policy = self.formatter.ambiguous_width();
+        let policy = self.formatter.calculator();
         self.data_widths = Some(self.spec.measure_columns(data, policy));
         self.rebuild_formatter();
         self

@@ -14,10 +14,8 @@ impl App {
         template: TemplateRef,
         data: &T,
         mode: Representation,
-        mut target: TargetProperties,
+        target: TargetProperties,
     ) -> Result<String, SetupError> {
-        target.ambiguous_width = self.ambiguous_width;
-
         if mode.is_structured() {
             return self.render_resolved(TemplateRef::Absent, data, mode, None, target);
         }

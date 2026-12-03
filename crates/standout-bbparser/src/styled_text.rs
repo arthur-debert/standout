@@ -27,6 +27,15 @@ pub enum StyledTextEvent<'a> {
 }
 
 impl<'a> StyledText<'a> {
+    pub fn from_ansi(input: &'a str) -> Self {
+        Self {
+            events: vec![StyledEvent::Text {
+                source: input,
+                unescape_brackets: false,
+            }],
+        }
+    }
+
     pub fn parse(input: &'a str) -> Self {
         let tokens = Tokenizer::new(input).collect::<Vec<_>>();
         let valid_opens = compute_valid_tags(&tokens);
@@ -92,6 +101,12 @@ impl<'a> StyledText<'a> {
                 StyledEvent::CloseTag(name) => StyledTextEvent::CloseTag(name),
             });
         }
+    }
+
+    pub fn visible_text(&self) -> String {
+        let mut text = String::new();
+        self.visit_visible_chars(|character| text.push(character));
+        text
     }
 
     pub fn visit_visible_chars(&self, mut visitor: impl FnMut(char)) {

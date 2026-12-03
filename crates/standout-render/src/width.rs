@@ -8,10 +8,8 @@
 use console::strip_ansi_codes;
 use serde::{Deserialize, Serialize};
 use standout_bbparser::StyledText;
-use std::sync::{
-    atomic::{AtomicU8, AtomicUsize, Ordering},
-    Arc,
-};
+use std::sync::{Arc, RwLock};
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,8 +20,63 @@ pub enum AmbiguousWidth {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GlyphWidths(&'static [(&'static str, u8)]);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid glyph width for {glyph:?}: {reason}")]
+pub struct GlyphWidthError {
+    glyph: &'static str,
+    reason: &'static str,
+}
+
+impl GlyphWidths {
+    pub fn new(entries: &'static [(&'static str, u8)]) -> Result<Self, GlyphWidthError> {
+        for (index, &(glyph, _)) in entries.iter().enumerate() {
+            if glyph.graphemes(true).count() != 1
+                || glyph.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                return Err(GlyphWidthError {
+                    glyph,
+                    reason: "a glyph width requires one non-whitespace printable grapheme",
+                });
+            }
+            if glyph.contains(['\u{fe0e}', '\u{fe0f}']) {
+                return Err(GlyphWidthError {
+                    glyph,
+                    reason: "Unicode determines the width of explicit text and emoji presentations",
+                });
+            }
+            if entries[..index]
+                .iter()
+                .any(|&(previous, _)| previous == glyph)
+            {
+                return Err(GlyphWidthError {
+                    glyph,
+                    reason: "duplicate glyph width",
+                });
+            }
+        }
+        Ok(Self(entries))
+    }
+
+    fn get(self, glyph: &str) -> Option<usize> {
+        self.0
+            .iter()
+            .find(|&&(key, _)| key == glyph)
+            .map(|&(_, width)| usize::from(width))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WidthCalculator {
     policy: AmbiguousWidth,
+    glyphs: GlyphWidths,
+}
+
+impl From<AmbiguousWidth> for WidthCalculator {
+    fn from(policy: AmbiguousWidth) -> Self {
+        Self::new(policy)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,107 +86,104 @@ pub(crate) enum VisibleTruncateAt {
     Middle,
 }
 
-#[derive(Debug)]
-struct RenderWidthState {
-    ambiguous_width: AtomicU8,
-    terminal_width: AtomicUsize,
-}
-
 #[derive(Clone, Debug)]
-pub(crate) struct RenderWidthSource(Arc<RenderWidthState>);
+pub(crate) struct RenderWidthSource(Arc<RwLock<(WidthCalculator, Option<usize>)>>);
 
 pub(crate) struct RenderWidthGuard<'a> {
     source: &'a RenderWidthSource,
-    previous_ambiguous_width: AmbiguousWidth,
-    previous_terminal_width: Option<usize>,
+    previous: (WidthCalculator, Option<usize>),
 }
 
 impl Drop for RenderWidthGuard<'_> {
     fn drop(&mut self) {
-        self.source
-            .store_ambiguous_width(self.previous_ambiguous_width);
-        self.source
-            .store_terminal_width(self.previous_terminal_width);
+        *self.source.0.write().unwrap() = self.previous;
     }
 }
 
 impl RenderWidthSource {
-    pub(crate) fn new(policy: AmbiguousWidth) -> Self {
-        Self(Arc::new(RenderWidthState {
-            ambiguous_width: AtomicU8::new(policy as u8),
-            terminal_width: AtomicUsize::new(0),
-        }))
+    pub(crate) fn new(policy: impl Into<WidthCalculator>) -> Self {
+        Self(Arc::new(RwLock::new((policy.into(), None))))
     }
 
-    pub(crate) fn ambiguous_width(&self) -> AmbiguousWidth {
-        if self.0.ambiguous_width.load(Ordering::Relaxed) == AmbiguousWidth::Wide as u8 {
-            AmbiguousWidth::Wide
-        } else {
-            AmbiguousWidth::Narrow
-        }
+    pub(crate) fn calculator(&self) -> WidthCalculator {
+        self.0.read().unwrap().0
     }
 
     pub(crate) fn terminal_width(&self) -> Option<usize> {
-        match self.0.terminal_width.load(Ordering::Relaxed) {
-            0 => None,
-            width => Some(width),
-        }
-    }
-
-    fn store_ambiguous_width(&self, policy: AmbiguousWidth) {
-        self.0
-            .ambiguous_width
-            .store(policy as u8, Ordering::Relaxed);
-    }
-
-    fn store_terminal_width(&self, width: Option<usize>) {
-        self.0
-            .terminal_width
-            .store(width.unwrap_or(0), Ordering::Relaxed);
+        self.0.read().unwrap().1
     }
 
     pub(crate) fn scoped(
         &self,
-        policy: AmbiguousWidth,
+        policy: impl Into<WidthCalculator>,
         terminal_width: Option<usize>,
     ) -> RenderWidthGuard<'_> {
-        // No mutex: MiniJinjaEngine is !Send/!Sync, so concurrent renders
-        // cannot interleave scoped() on a shared engine.
-        let previous_ambiguous_width = self.ambiguous_width();
-        let previous_terminal_width = self.terminal_width();
-        self.store_ambiguous_width(policy);
-        self.store_terminal_width(terminal_width);
+        let previous = std::mem::replace(
+            &mut *self.0.write().unwrap(),
+            (policy.into(), terminal_width),
+        );
         RenderWidthGuard {
             source: self,
-            previous_ambiguous_width,
-            previous_terminal_width,
+            previous,
         }
     }
 }
 
 impl WidthCalculator {
     pub const fn new(policy: AmbiguousWidth) -> Self {
-        Self { policy }
+        Self {
+            policy,
+            glyphs: GlyphWidths(&[]),
+        }
     }
 
     pub const fn policy(self) -> AmbiguousWidth {
         self.policy
     }
 
+    pub const fn glyph_widths(self) -> GlyphWidths {
+        self.glyphs
+    }
+
+    pub const fn with_glyph_widths(mut self, glyphs: GlyphWidths) -> Self {
+        self.glyphs = glyphs;
+        self
+    }
+
     pub fn char_width(self, character: char) -> usize {
-        let narrow = character.width().unwrap_or(0);
-        match self.policy {
-            AmbiguousWidth::Narrow => narrow,
-            AmbiguousWidth::Wide
-                if narrow == 1 && east_asian_width::is_ambiguous(character as u32) =>
-            {
-                2
+        let mut bytes = [0; 4];
+        let text = character.encode_utf8(&mut bytes);
+        self.glyphs.get(text).unwrap_or_else(|| {
+            let narrow = character.width().unwrap_or(0);
+            match self.policy {
+                AmbiguousWidth::Narrow => narrow,
+                AmbiguousWidth::Wide
+                    if narrow == 1 && east_asian_width::is_ambiguous(character as u32) =>
+                {
+                    2
+                }
+                AmbiguousWidth::Wide => character.width_cjk().unwrap_or(0),
             }
-            AmbiguousWidth::Wide => character.width_cjk().unwrap_or(0),
-        }
+        })
     }
 
     pub fn text_width(self, text: &str) -> usize {
+        let mut remaining = text;
+        let mut width = 0;
+        if !self.glyphs.0.is_empty() {
+            let mut start = 0;
+            for (offset, glyph) in text.grapheme_indices(true) {
+                if let Some(columns) = self.glyphs.get(glyph) {
+                    width += self.unicode_width(&text[start..offset]) + columns;
+                    start = offset + glyph.len();
+                }
+            }
+            remaining = &text[start..];
+        }
+        width + self.unicode_width(remaining)
+    }
+
+    fn unicode_width(self, text: &str) -> usize {
         match self.policy {
             AmbiguousWidth::Narrow => UnicodeWidthStr::width(text),
             AmbiguousWidth::Wide => {
@@ -156,10 +206,59 @@ impl WidthCalculator {
     }
 
     pub fn visible_width(self, text: &str) -> usize {
-        let styled = StyledText::parse(text);
-        let mut width = 0;
-        styled.visit_visible_chars(|character| width += self.char_width(character));
-        width
+        self.text_width(&StyledText::parse(text).visible_text())
+    }
+
+    pub(crate) fn prefix_bytes(self, text: &str, budget: usize) -> usize {
+        self.fitting_bytes(text, budget, false)
+    }
+
+    pub(crate) fn suffix_bytes(self, text: &str, budget: usize) -> usize {
+        self.fitting_bytes(text, budget, true)
+    }
+
+    fn fitting_bytes(self, text: &str, budget: usize, suffix: bool) -> usize {
+        let mut limits = vec![0];
+        let mut clusters = text.graphemes(true);
+        let mut low = 0;
+        loop {
+            let checkpoint = limits.len().saturating_mul(2);
+            while limits.len() < checkpoint {
+                let glyph = if suffix {
+                    clusters.next_back()
+                } else {
+                    clusters.next()
+                };
+                let Some(glyph) = glyph else { break };
+                limits.push(limits.last().unwrap() + glyph.len());
+            }
+            let mut high = limits.len() - 1;
+            let fits = |index: usize| {
+                let len = limits[index];
+                let candidate = if suffix {
+                    &text[text.len() - len..]
+                } else {
+                    &text[..len]
+                };
+                self.text_width(candidate) <= budget
+            };
+            if fits(high) {
+                if limits[high] == text.len() {
+                    return text.len();
+                }
+                low = high;
+                continue;
+            }
+            while high - low > 1 {
+                let mid = low + (high - low) / 2;
+                if fits(mid) {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+            return limits[low];
+        }
     }
 
     pub(crate) fn truncate_visible(
@@ -169,100 +268,68 @@ impl WidthCalculator {
         marker: &str,
         at: VisibleTruncateAt,
     ) -> String {
-        let styled = StyledText::parse(text);
-        let characters = visible_characters(&styled);
-        let width = characters
-            .iter()
-            .map(|&character| self.char_width(character))
-            .sum::<usize>();
-        if width <= max_width {
-            return text.to_string();
-        }
-
-        let marker_text = StyledText::parse(marker);
-        let marker_characters = visible_characters(&marker_text);
-        let marker_width = marker_characters
-            .iter()
-            .map(|&character| self.char_width(character))
-            .sum::<usize>();
-        if max_width <= marker_width {
-            let count = prefix_character_count(&marker_characters, max_width, self);
-            return marker_text.select_range(0..count);
-        }
-
-        let available = max_width - marker_width;
-        let total_characters = characters.len();
-        match at {
-            VisibleTruncateAt::End => {
-                let count = prefix_character_count(&characters, available, self);
-                format!("{}{}", styled.select_range(0..count), marker)
-            }
-            VisibleTruncateAt::Start => {
-                let count = suffix_character_count(&characters, available, self);
-                format!(
-                    "{}{}",
-                    marker,
-                    styled.select_range(total_characters - count..total_characters)
-                )
-            }
-            VisibleTruncateAt::Middle => {
-                let right_width = available.div_ceil(2);
-                let left_width = available - right_width;
-                let left_count = prefix_character_count(&characters, left_width, self);
-                let right_count = suffix_character_count(&characters, right_width, self);
-                let left = styled.select_range(0..left_count);
-                let right = styled.select_range(total_characters - right_count..total_characters);
-                format!("{}{}{}", left, marker, right)
-            }
-        }
+        self.truncate(text, max_width, marker, at, StyledText::parse)
     }
-}
 
-fn visible_characters(styled: &StyledText<'_>) -> Vec<char> {
-    let mut characters = Vec::new();
-    styled.visit_visible_chars(|character| characters.push(character));
-    characters
-}
-
-fn prefix_character_count(
-    characters: &[char],
-    max_width: usize,
-    calculator: WidthCalculator,
-) -> usize {
-    let mut width = 0;
-    characters
-        .iter()
-        .take_while(|&&character| {
-            let next = width + calculator.char_width(character);
-            if next > max_width {
-                false
+    pub(crate) fn truncate<'a>(
+        self,
+        text: &'a str,
+        max_width: usize,
+        marker: &'a str,
+        at: VisibleTruncateAt,
+        parse: fn(&'a str) -> StyledText<'a>,
+    ) -> String {
+        let styled = parse(text);
+        let visible = styled.visible_text();
+        if self.text_width(&visible) <= max_width {
+            return text.to_owned();
+        }
+        let marker_text = parse(marker);
+        let visible_marker = marker_text.visible_text();
+        let marker_width = self.text_width(&visible_marker);
+        if max_width == marker_width {
+            return marker.to_owned();
+        }
+        if max_width < marker_width {
+            let end = self.prefix_bytes(&visible_marker, max_width);
+            return marker_text.select_range(0..visible_marker[..end].chars().count());
+        }
+        let available = max_width - marker_width;
+        let (left, right) = match at {
+            VisibleTruncateAt::Start => (0, available),
+            VisibleTruncateAt::End => (available, 0),
+            VisibleTruncateAt::Middle => (available / 2, available.div_ceil(2)),
+        };
+        let mut end = if left == 0 {
+            0
+        } else {
+            self.prefix_bytes(&visible, left)
+        };
+        let mut start = if right == 0 {
+            visible.len()
+        } else {
+            visible.len() - self.suffix_bytes(&visible[end..], right)
+        };
+        // A marker can form a new presentation sequence with its neighbor.
+        while self.text_width(&[&visible[..end], &visible_marker, &visible[start..]].concat())
+            > max_width
+        {
+            if let Some(glyph) = visible[..end].graphemes(true).next_back() {
+                end -= glyph.len();
+            } else if let Some(glyph) = visible[start..].graphemes(true).next() {
+                start += glyph.len();
             } else {
-                width = next;
-                true
+                break;
             }
-        })
-        .count()
-}
-
-fn suffix_character_count(
-    characters: &[char],
-    max_width: usize,
-    calculator: WidthCalculator,
-) -> usize {
-    let mut width = 0;
-    characters
-        .iter()
-        .rev()
-        .take_while(|&&character| {
-            let next = width + calculator.char_width(character);
-            if next > max_width {
-                false
-            } else {
-                width = next;
-                true
-            }
-        })
-        .count()
+        }
+        let prefix = styled.select_range(0..visible[..end].chars().count());
+        let suffix = if start == visible.len() {
+            String::new()
+        } else {
+            styled.select_range(visible[..start].chars().count()..visible.chars().count())
+        };
+        format!("{prefix}{marker}{suffix}")
+    }
 }
 
 #[cfg(test)]
@@ -314,6 +381,80 @@ mod tests {
             calculator.truncate_visible(input, 6, "…", VisibleTruncateAt::Middle),
             "[outer]ab[/outer]…[outer]hij[/outer]"
         );
+    }
+
+    #[test]
+    fn visible_sequences_have_the_width_of_their_complete_text() {
+        for policy in [AmbiguousWidth::Narrow, AmbiguousWidth::Wide] {
+            let calculator = WidthCalculator::new(policy);
+            for (plain, tagged) in [
+                ("⌚\u{fe0e}", "[outer]⌚[/outer]\u{fe0e}"),
+                ("✈️", "✈[inner]\u{fe0f}[/inner]"),
+                ("👩‍💻", "👩\x1b[31m‍💻\x1b[0m"),
+                ("🇧🇷", "[outer]🇧[/outer]🇷"),
+                ("لا", "[outer]ل[/outer]ا"),
+                ("e\u{301}", "e[inner]\u{301}[/inner]"),
+            ] {
+                let expected = match policy {
+                    AmbiguousWidth::Narrow => UnicodeWidthStr::width(plain),
+                    AmbiguousWidth::Wide => UnicodeWidthStr::width_cjk(plain),
+                };
+                assert_eq!(calculator.text_width(plain), expected);
+                assert_eq!(calculator.visible_width(tagged), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn all_cuts_retain_complete_graphemes_and_balanced_styles() {
+        let calculator = WidthCalculator::default();
+        let styled = "[outer]a👩[inner]‍💻[/inner]✈️z[/outer]";
+        for (at, expected) in [
+            (
+                VisibleTruncateAt::End,
+                "[outer]a👩[inner]‍💻[/inner][/outer]…",
+            ),
+            (VisibleTruncateAt::Start, "…[outer]✈️z[/outer]"),
+            (
+                VisibleTruncateAt::Middle,
+                "[outer]a[/outer]…[outer]z[/outer]",
+            ),
+        ] {
+            assert_eq!(calculator.truncate_visible(styled, 4, "…", at), expected);
+        }
+        assert_eq!(
+            calculator.truncate_visible(styled, 1, "[outer]✈️[/outer]", VisibleTruncateAt::End),
+            ""
+        );
+        assert_eq!(crate::tabular::truncate_end("✈️AB", 2, "…"), "…");
+        assert_eq!(crate::tabular::truncate_start("A⌚\u{fe0e}B", 2, "…"), "…B");
+    }
+
+    #[test]
+    fn a_marker_that_changes_the_adjacent_glyph_stays_within_budget() {
+        assert_eq!(
+            crate::tabular::truncate_end("✈xyz", 1, "\u{fe0f}"),
+            "\u{fe0f}"
+        );
+        assert_eq!(crate::tabular::truncate_end("[a]x[/a]", 4, ""), "[a]x");
+    }
+
+    #[test]
+    fn glyph_overrides_match_only_complete_presentations() {
+        let overrides = GlyphWidths::new(&[("⏲", 2), ("👩‍💻", 1)]).unwrap();
+        let calculator = WidthCalculator::default().with_glyph_widths(overrides);
+        for (s, width) in [("⏲", 2), ("⏲︎", 1), ("⏲️", 2), ("👩‍💻", 1), ("لا⏲لا", 4)]
+        {
+            assert_eq!(calculator.text_width(s), width);
+            assert_eq!(
+                calculator.visible_width(&format!("[outer]{s}[/outer]")),
+                width
+            );
+        }
+        assert_eq!(WidthCalculator::default().text_width("⏲"), 1);
+        assert!(GlyphWidths::new(&[("⏲️", 1)]).is_err());
+        assert!(GlyphWidths::new(&[("a", 1), ("a", 2)]).is_err());
+        assert!(GlyphWidths::new(&[("ab", 2)]).is_err());
     }
 
     fn tagged_text() -> impl Strategy<Value = String> {

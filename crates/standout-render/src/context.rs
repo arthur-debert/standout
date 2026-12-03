@@ -22,6 +22,8 @@ pub struct RenderContext<'a> {
 
     pub extras: HashMap<String, String>,
 
+    pub glyph_widths: crate::GlyphWidths,
+
     pub warnings: Option<crate::warnings::WarningBuffer>,
 }
 
@@ -65,7 +67,12 @@ impl<'a> RenderContext<'a> {
             data,
             extras,
             warnings: None,
+            glyph_widths: Default::default(),
         }
+    }
+
+    pub fn width_calculator(&self) -> crate::WidthCalculator {
+        crate::WidthCalculator::new(self.ambiguous_width()).with_glyph_widths(self.glyph_widths)
     }
 
     pub fn ambiguous_width(&self) -> AmbiguousWidth {

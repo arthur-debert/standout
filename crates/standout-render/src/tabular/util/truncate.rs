@@ -1,32 +1,38 @@
 use crate::width::VisibleTruncateAt;
-use crate::{AmbiguousWidth, WidthCalculator};
-use standout_bbparser::ansi::{ansi_units, closing_for};
+use crate::AmbiguousWidth;
+use standout_bbparser::StyledText;
 
 pub(crate) fn truncate_visible_end_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    WidthCalculator::new(policy).truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::End)
+    policy
+        .into()
+        .truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::End)
 }
 
 pub(crate) fn truncate_visible_start_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    WidthCalculator::new(policy).truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::Start)
+    policy
+        .into()
+        .truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::Start)
 }
 
 pub(crate) fn truncate_visible_middle_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    WidthCalculator::new(policy).truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::Middle)
+    policy
+        .into()
+        .truncate_visible(s, max_width, ellipsis, VisibleTruncateAt::Middle)
 }
 
 pub fn truncate_end(s: &str, max_width: usize, ellipsis: &str) -> String {
@@ -37,26 +43,15 @@ pub fn truncate_end_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    let calculator = WidthCalculator::new(policy);
-    let width = calculator.display_width(s);
-    if width <= max_width {
-        return s.to_string();
-    }
-
-    let ellipsis_width = calculator.display_width(ellipsis);
-    if max_width < ellipsis_width {
-        return truncate_to_display_width(ellipsis, max_width, calculator);
-    }
-    if max_width == ellipsis_width {
-        return ellipsis.to_string();
-    }
-
-    let target_width = max_width - ellipsis_width;
-    let mut result = truncate_to_display_width(s, target_width, calculator);
-    result.push_str(ellipsis);
-    result
+    policy.into().truncate(
+        s,
+        max_width,
+        ellipsis,
+        VisibleTruncateAt::End,
+        StyledText::from_ansi,
+    )
 }
 
 pub fn truncate_start(s: &str, max_width: usize, ellipsis: &str) -> String {
@@ -67,25 +62,15 @@ pub fn truncate_start_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    let calculator = WidthCalculator::new(policy);
-    let width = calculator.display_width(s);
-    if width <= max_width {
-        return s.to_string();
-    }
-
-    let ellipsis_width = calculator.display_width(ellipsis);
-    if max_width < ellipsis_width {
-        return truncate_to_display_width(ellipsis, max_width, calculator);
-    }
-    if max_width == ellipsis_width {
-        return ellipsis.to_string();
-    }
-
-    let target_width = max_width - ellipsis_width;
-    let truncated = find_suffix_with_width(s, target_width, calculator);
-    format!("{}{}", ellipsis, truncated)
+    policy.into().truncate(
+        s,
+        max_width,
+        ellipsis,
+        VisibleTruncateAt::Start,
+        StyledText::from_ansi,
+    )
 }
 
 pub fn truncate_middle(s: &str, max_width: usize, ellipsis: &str) -> String {
@@ -96,111 +81,15 @@ pub fn truncate_middle_with_policy(
     s: &str,
     max_width: usize,
     ellipsis: &str,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> String {
-    let calculator = WidthCalculator::new(policy);
-    let width = calculator.display_width(s);
-    if width <= max_width {
-        return s.to_string();
-    }
-
-    let ellipsis_width = calculator.display_width(ellipsis);
-    if max_width < ellipsis_width {
-        return truncate_to_display_width(ellipsis, max_width, calculator);
-    }
-    if max_width == ellipsis_width {
-        return ellipsis.to_string();
-    }
-
-    let available = max_width - ellipsis_width;
-    let right_width = available.div_ceil(2); // Bias toward end (more useful info usually)
-    let left_width = available - right_width;
-
-    let left = truncate_to_display_width(s, left_width, calculator);
-    let right = find_suffix_with_width(s, right_width, calculator);
-
-    format!("{}{}{}", left, ellipsis, right)
-}
-
-pub(super) fn truncate_to_display_width(
-    s: &str,
-    max_width: usize,
-    calculator: WidthCalculator,
-) -> String {
-    let (mut prefix, consumed_bytes) = take_prefix_to_display_width(s, max_width, calculator);
-    if consumed_bytes < s.len() {
-        prefix.push_str(closing_for(&prefix));
-    }
-    prefix
-}
-
-pub(super) fn take_prefix_to_display_width(
-    s: &str,
-    max_width: usize,
-    calculator: WidthCalculator,
-) -> (String, usize) {
-    if max_width == 0 {
-        return (String::new(), 0);
-    }
-
-    if calculator.display_width(s) <= max_width {
-        return (s.to_string(), s.len());
-    }
-
-    let mut result = String::new();
-    let mut current_width = 0;
-    'units: for unit in ansi_units(s) {
-        if unit.is_escape {
-            result.push_str(unit.text);
-            continue;
-        }
-
-        for character in unit.text.chars() {
-            let char_width = calculator.char_width(character);
-            if current_width + char_width > max_width {
-                break 'units;
-            }
-            result.push(character);
-            current_width += char_width;
-        }
-    }
-
-    let consumed_bytes = result.len();
-    (result, consumed_bytes)
-}
-
-fn find_suffix_with_width(s: &str, max_width: usize, calculator: WidthCalculator) -> String {
-    if max_width == 0 {
-        return String::new();
-    }
-
-    let total_width = calculator.display_width(s);
-    if total_width <= max_width {
-        return s.to_string();
-    }
-
-    let skip_width = total_width - max_width;
-
-    let mut current_width = 0;
-    let mut byte_offset = 0;
-
-    'units: for unit in ansi_units(s) {
-        if unit.is_escape {
-            byte_offset = unit.offset + unit.text.len();
-            continue;
-        }
-
-        for (unit_offset, character) in unit.text.char_indices() {
-            current_width += calculator.char_width(character);
-            byte_offset = unit.offset + unit_offset + character.len_utf8();
-
-            if current_width >= skip_width {
-                break 'units;
-            }
-        }
-    }
-
-    s[byte_offset..].to_string()
+    policy.into().truncate(
+        s,
+        max_width,
+        ellipsis,
+        VisibleTruncateAt::Middle,
+        StyledText::from_ansi,
+    )
 }
 
 #[cfg(test)]

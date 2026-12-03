@@ -1,6 +1,6 @@
 use crate::tabular::{Column, FlatDataSpec, Width};
 use crate::topics::TopicRegistry;
-use crate::{AmbiguousWidth, TargetProperties};
+use crate::TargetProperties;
 use clap::Command;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -16,7 +16,7 @@ pub(crate) const ASSUMED_TERMINAL_WIDTH: usize = 80;
 pub(crate) fn resolve_name_column(
     names: &[&str],
     terminal_width: usize,
-    ambiguous_width: AmbiguousWidth,
+    ambiguous_width: crate::WidthCalculator,
 ) -> usize {
     let spec = FlatDataSpec::builder()
         .column(Column::new(Width::Bounded {
@@ -292,7 +292,7 @@ fn extract(
         extract_default_subcommands(&subs)
     };
     let terminal_width = target.width.unwrap_or(ASSUMED_TERMINAL_WIDTH);
-    let policy = target.ambiguous_width;
+    let policy = target.width_calculator();
     let subcommands_width = resolve_name_column(
         &subcommands
             .iter()
@@ -460,6 +460,7 @@ mod tests {
             color_scheme: crate::ColorMode::Dark,
             icon_mode: crate::IconMode::Classic,
             ambiguous_width: crate::AmbiguousWidth::Narrow,
+            glyph_widths: Default::default(),
         }
     }
 

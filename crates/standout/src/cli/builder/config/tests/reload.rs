@@ -125,6 +125,7 @@ fn a_never_color_policy_keeps_the_warning_block_plain_on_color_capable_stderr() 
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
         ambiguous_width: AmbiguousWidth::Narrow,
+        glyph_widths: Default::default(),
     };
     let cmd = Command::new("app").subcommand(Command::new("list"));
     let result = app.run_with_sink(

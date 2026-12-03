@@ -4,7 +4,10 @@ pub fn register_filters(env: &mut Environment<'static>) {
     super::engine::register_filters(env);
 }
 
-pub fn register_filters_with_policy(env: &mut Environment<'static>, policy: crate::AmbiguousWidth) {
+pub fn register_filters_with_policy(
+    env: &mut Environment<'static>,
+    policy: impl Into<crate::WidthCalculator>,
+) {
     super::engine::register_filters_with_policy(env, policy);
 }
 

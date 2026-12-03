@@ -47,7 +47,7 @@ pub(super) fn register_table_functions(env: &mut Environment<'static>, widths: R
             }
 
             let spec = builder.build();
-            let policy = tabular_widths.ambiguous_width();
+            let policy = tabular_widths.calculator();
             let formatter = match rows {
                 Some(rows) => {
                     let data = measurable_rows(&spec.columns, &rows, "tabular")?;
@@ -93,7 +93,7 @@ pub(super) fn register_table_functions(env: &mut Environment<'static>, widths: R
             let mut table = Table::from_prepared_spec(
                 spec,
                 width,
-                table_widths.ambiguous_width(),
+                table_widths.calculator(),
             )
             .border(parse_border_style(&border));
 
@@ -247,7 +247,7 @@ pub fn formatter_from_type<T: Tabular>(width: usize) -> Value {
 
 pub fn formatter_from_type_with_ambiguous_width<T: Tabular>(
     width: usize,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> Value {
     let formatter = TabularFormatter::from_type_with_ambiguous_width::<T>(width, policy);
     Value::from_object(formatter)
@@ -266,7 +266,7 @@ pub fn table_from_type_with_ambiguous_width<T: Tabular>(
     width: usize,
     border: BorderStyle,
     use_headers: bool,
-    policy: crate::AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> Value {
     let mut table = Table::from_type_with_ambiguous_width::<T>(width, policy).border(border);
     if use_headers {

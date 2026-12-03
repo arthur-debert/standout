@@ -28,7 +28,7 @@ impl CellOutput {
         index: usize,
         width: usize,
         align: Align,
-        policy: AmbiguousWidth,
+        policy: impl Into<crate::WidthCalculator>,
     ) -> String {
         let content = match self {
             CellOutput::Single(s) if index == 0 => s.as_str(),
@@ -74,8 +74,9 @@ pub(super) fn format_cell_lines_with_policy(
     value: &str,
     width: usize,
     col: &Column,
-    policy: AmbiguousWidth,
+    policy: impl Into<crate::WidthCalculator>,
 ) -> CellOutput {
+    let policy: crate::WidthCalculator = policy.into();
     if width == 0 {
         return CellOutput::Single(String::new());
     }

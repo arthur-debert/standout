@@ -340,6 +340,21 @@ sub-columns, borders, padding, truncation, and wrapping. MiniJinja `col`,
 `display_width`, padding, truncation, `tabular`, and `table` operations receive
 the renderer or application policy automatically.
 
+Applications can declare exact terminal glyph widths. For a terminal that draws
+the bare timer as two columns, pass the same table to the application builder,
+a direct renderer, or an in-process test.
+
+```rust
+let timers = standout::GlyphWidths::new(&[("⏲", 2)])?;
+let app = standout::cli::App::builder().glyph_widths(timers);
+```
+
+Each key matches one complete grapheme. Explicit text and emoji variation
+selectors keep their Unicode presentation widths. A direct render request
+carries the table in `TargetProperties::glyph_widths`. Use
+`Renderer::with_glyph_widths` on a renderer or `TestHarness::glyph_widths` to
+replace an application's table for one test.
+
 MiniJinja `tabular()` and `table()` also use the terminal width supplied by the
 current application render context when `width` is omitted. An explicit
 `width=...` argument takes precedence. The default terminal-width detector

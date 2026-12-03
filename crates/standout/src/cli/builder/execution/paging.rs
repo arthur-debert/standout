@@ -16,6 +16,7 @@ impl App {
     pub(crate) fn process_edge_target(&self) -> TargetProperties {
         let mut target = TargetProperties::detect();
         target.ambiguous_width = self.ambiguous_width;
+        target.glyph_widths = self.glyph_widths;
         target
     }
 

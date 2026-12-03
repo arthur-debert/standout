@@ -53,6 +53,7 @@ fn dispatch(mode: Representation) -> String {
         color_scheme: ColorMode::Dark,
         icon_mode: IconMode::Classic,
         ambiguous_width: AmbiguousWidth::Narrow,
+        glyph_widths: Default::default(),
     };
     let result = app.run_with(
         cmd,

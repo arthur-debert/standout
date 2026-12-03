@@ -180,24 +180,24 @@ fn render_auto_with_engine_split_kind(
 
         let raw_output = match template {
             TemplateIdentity::Auto(template) if engine.has_template(template) => engine
-                .render_named_with_render_widths(
+                .render_named_with_width_calculator(
                     template,
                     &combined_value,
                     render_context.terminal_width,
-                    render_context.ambiguous_width(),
+                    render_context.width_calculator(),
                 )?,
             TemplateIdentity::Auto(template) | TemplateIdentity::Inline(template) => engine
-                .render_template_with_render_widths(
+                .render_template_with_width_calculator(
                     template,
                     &combined_value,
                     render_context.terminal_width,
-                    render_context.ambiguous_width(),
+                    render_context.width_calculator(),
                 )?,
-            TemplateIdentity::Named(name) => engine.render_named_with_render_widths(
+            TemplateIdentity::Named(name) => engine.render_named_with_width_calculator(
                 name,
                 &combined_value,
                 render_context.terminal_width,
-                render_context.ambiguous_width(),
+                render_context.width_calculator(),
             )?,
         };
 

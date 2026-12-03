@@ -30,6 +30,61 @@ fn list_command() -> Command {
 }
 #[test]
 #[serial]
+fn glyph_widths_default_to_the_app_and_can_be_replaced_for_one_run() {
+    let widths = standout::GlyphWidths::new(&[("⏲", 2)]).unwrap();
+    let app = build_echo_app_with_glyphs("echo-width", widths);
+    for (harness, expected) in [
+        (TestHarness::new(), "4"),
+        (TestHarness::new().glyph_widths(Default::default()), "2"),
+        (TestHarness::new(), "4"),
+    ] {
+        harness
+            .run(&app, echo_command(), ["app", "echo", "⏲⏲"])
+            .assert_stdout_eq(expected);
+    }
+}
+#[test]
+#[serial]
+fn explicit_width_settings_reach_help_topics_and_direct_app_rendering() {
+    const WIDTH: &str = "{{ '⏲Δ' | display_width }}";
+    let app = App::builder()
+        .templates(EmbeddedTemplates::new(
+            &[("standout/help", WIDTH), ("standout/topics-list", WIDTH)],
+            "",
+        ))
+        .help_word(true)
+        .include_framework_templates(false)
+        .build()
+        .unwrap();
+    let glyphs = standout::GlyphWidths::new(&[("⏲", 2)]).unwrap();
+    for args in [
+        vec!["app", "--help"],
+        vec!["app", "help"],
+        vec!["app", "help", "topics"],
+    ] {
+        TestHarness::new()
+            .glyph_widths(glyphs)
+            .ambiguous_width(AmbiguousWidth::Wide)
+            .run(&app, Command::new("app"), args)
+            .assert_stdout_eq("4");
+    }
+    let target = standout::TargetProperties {
+        glyph_widths: glyphs,
+        ambiguous_width: AmbiguousWidth::Wide,
+        ..standout::TargetProperties::detect()
+    };
+    let output = app
+        .render_with(
+            standout::TemplateRef::Inline(WIDTH.to_owned()),
+            &json!({}),
+            Representation::Human,
+            target,
+        )
+        .unwrap();
+    assert_eq!(output, "4");
+}
+#[test]
+#[serial]
 fn ambiguous_width_policy_can_be_injected_for_the_same_app_fixture() {
     let app = build_echo_app("echo-width");
     let narrow = TestHarness::new()
