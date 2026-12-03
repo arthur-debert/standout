@@ -447,6 +447,37 @@ mod tests {
     }
 
     #[test]
+    fn an_auto_render_measures_with_its_contexts_policy_for_a_name_and_for_a_source() {
+        let mut engine = MiniJinjaEngine::new();
+        let source = "{{ '≈⏲' | display_width }}";
+        engine.add_template("width", source).unwrap();
+        let theme = crate::Theme::new();
+        let data = standout_types::RenderData::Null;
+        let policy = WidthCalculator::new(AmbiguousWidth::Wide)
+            .with_glyph_widths(crate::GlyphWidths::new([("⏲", 2)]).unwrap());
+        let context = crate::context::RenderContext::with_policy(
+            crate::Representation::Human,
+            crate::StyleMode::Plain,
+            None,
+            &policy,
+            &theme,
+            &data,
+        );
+        for template in ["width", source] {
+            let rendered = crate::render_auto_with_engine(
+                &engine,
+                template,
+                &data,
+                &theme,
+                crate::StyleMode::Plain,
+                &crate::context::ContextRegistry::new(),
+                &context,
+            );
+            assert_eq!(rendered.unwrap(), "4", "{template}");
+        }
+    }
+
+    #[test]
     fn the_plain_entries_are_the_width_entries_with_no_width_and_the_default_policy() {
         #[derive(Default)]
         struct Recording(std::cell::RefCell<Vec<(Option<usize>, WidthCalculator)>>);

@@ -1,4 +1,5 @@
-use crate::ansi::ansi_units;
+use crate::ansi::{ansi_units, AnsiUnits};
+use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Token<'a> {
@@ -50,28 +51,20 @@ pub(super) fn compute_valid_tags(tokens: &[Token<'_>]) -> std::collections::Hash
     valid_indices
 }
 
-// ANSI controls are skipped as terminal syntax. Byte-level scanning is safe
-// here: `\`, `[`, `]` are ASCII and cannot be UTF-8 continuation bytes.
-fn find_unescaped_bracket(s: &str) -> Option<usize> {
-    for unit in ansi_units(s) {
-        if unit.is_escape {
+// Byte-level scanning is safe here: `\`, `[`, `]` are ASCII and cannot be
+// UTF-8 continuation bytes.
+fn find_unescaped_bracket(plain: &str) -> Option<usize> {
+    let bytes = plain.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && matches!(bytes.get(i + 1), Some(b'[' | b']' | b'\\')) {
+            i += 2;
             continue;
         }
-        let bytes = unit.text.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                let next = bytes[i + 1];
-                if matches!(next, b'[' | b']' | b'\\') {
-                    i += 2;
-                    continue;
-                }
-            }
-            if bytes[i] == b'[' {
-                return Some(unit.offset + i);
-            }
-            i += 1;
+        if bytes[i] == b'[' {
+            return Some(i);
         }
+        i += 1;
     }
     None
 }
@@ -85,30 +78,65 @@ pub(super) fn unescape(s: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(s);
     }
     let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            if let Some(&next) = chars.peek() {
-                if matches!(next, '[' | ']' | '\\') {
-                    out.push(next);
-                    chars.next();
-                    continue;
+    for unit in ansi_units(s) {
+        if unit.is_escape {
+            out.push_str(unit.text);
+            continue;
+        }
+        let mut chars = unit.text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                if let Some(&next) = chars.peek() {
+                    if matches!(next, '[' | ']' | '\\') {
+                        out.push(next);
+                        chars.next();
+                        continue;
+                    }
                 }
             }
+            out.push(c);
         }
-        out.push(c);
     }
     std::borrow::Cow::Owned(out)
 }
 
+// `plain` is the run of text between escape sequences that `pos` is in. Tags
+// are read inside one run, so an escape sequence is never taken for markup.
 pub(super) struct Tokenizer<'a> {
     input: &'a str,
     pos: usize,
+    units: AnsiUnits<'a>,
+    plain: Range<usize>,
 }
 
 impl<'a> Tokenizer<'a> {
     pub(super) fn new(input: &'a str) -> Self {
-        Self { input, pos: 0 }
+        Self {
+            input,
+            pos: 0,
+            units: ansi_units(input),
+            plain: 0..0,
+        }
+    }
+
+    fn next_open_bracket(&mut self) -> Option<usize> {
+        loop {
+            let from = self.pos.max(self.plain.start);
+            if let Some(found) = find_unescaped_bracket(&self.input[from..self.plain.end]) {
+                return Some(from + found);
+            }
+            let unit = self.units.find(|unit| !unit.is_escape)?;
+            self.plain = unit.offset..unit.offset + unit.text.len();
+        }
+    }
+
+    fn text(&mut self, end: usize) -> Token<'a> {
+        let start = std::mem::replace(&mut self.pos, end);
+        Token::Text {
+            content: &self.input[start..end],
+            start,
+            end,
+        }
     }
 }
 
@@ -132,75 +160,31 @@ impl<'a> Iterator for Tokenizer<'a> {
         if self.pos >= self.input.len() {
             return None;
         }
-
-        let remaining = &self.input[self.pos..];
-        let start_pos = self.pos;
-
-        if let Some(bracket_pos) = find_unescaped_bracket(remaining) {
-            if bracket_pos > 0 {
-                let text = &remaining[..bracket_pos];
-                self.pos += bracket_pos;
-                return Some(Token::Text {
-                    content: text,
-                    start: start_pos,
-                    end: self.pos,
-                });
-            }
-
-            if let Some(close_bracket) = remaining.find(']') {
-                let tag_content = &remaining[1..close_bracket];
-                let full_tag = &remaining[..=close_bracket];
-                let end_pos = start_pos + close_bracket + 1;
-
-                if let Some(tag_name) = tag_content.strip_prefix('/') {
-                    if is_valid_tag_name(tag_name) {
-                        self.pos = end_pos;
-                        Some(Token::CloseTag {
-                            name: tag_name,
-                            start: start_pos,
-                            end: end_pos,
-                        })
-                    } else {
-                        self.pos = end_pos;
-                        Some(Token::InvalidTag {
-                            content: full_tag,
-                            start: start_pos,
-                            end: end_pos,
-                        })
-                    }
-                } else if is_valid_tag_name(tag_content) {
-                    self.pos = end_pos;
-                    Some(Token::OpenTag {
-                        name: tag_content,
-                        start: start_pos,
-                        end: end_pos,
-                    })
-                } else {
-                    self.pos = end_pos;
-                    Some(Token::InvalidTag {
-                        content: full_tag,
-                        start: start_pos,
-                        end: end_pos,
-                    })
-                }
-            } else {
-                let end_pos = self.input.len();
-                self.pos = end_pos;
-                Some(Token::Text {
-                    content: remaining,
-                    start: start_pos,
-                    end: end_pos,
-                })
-            }
-        } else {
-            let end_pos = self.input.len();
-            self.pos = end_pos;
-            Some(Token::Text {
-                content: remaining,
-                start: start_pos,
-                end: end_pos,
-            })
+        let start = self.pos;
+        match self.next_open_bracket() {
+            None => return Some(self.text(self.input.len())),
+            Some(bracket) if bracket > start => return Some(self.text(bracket)),
+            Some(_) => {}
         }
+        let Some(close) = self.input[start..self.plain.end].find(']') else {
+            return Some(self.text(self.plain.end));
+        };
+        let end = start + close + 1;
+        let content = &self.input[start + 1..end - 1];
+        self.pos = end;
+        Some(match content.strip_prefix('/') {
+            Some(name) if is_valid_tag_name(name) => Token::CloseTag { name, start, end },
+            None if is_valid_tag_name(content) => Token::OpenTag {
+                name: content,
+                start,
+                end,
+            },
+            _ => Token::InvalidTag {
+                content: &self.input[start..end],
+                start,
+                end,
+            },
+        })
     }
 }
 

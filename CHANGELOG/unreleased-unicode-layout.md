@@ -2,10 +2,14 @@
   grapheme boundaries. Tables, padding, wrapping, and truncation share one width
   policy per render, a `WidthCalculator`: the ambiguous-width choice plus `GlyphWidths`,
   a table of exact widths for single graphemes that apps and renderers can declare.
-  OSC, DCS, SOS, PM and APC control strings occupy no columns, and a cut inside an
-  OSC 8 hyperlink closes the link. A truncated or wrapped fragment of tagged text
-  keeps its literal brackets escaped, so it stays balanced and within its width.
-  Every line of a bordered table has the same width under any policy.
+  OSC, DCS, SOS, PM and APC control strings occupy no columns, and truncating inside
+  an OSC 8 hyperlink closes the link. A truncated or wrapped fragment of tagged text
+  escapes a bracket or backslash only where its cut would change how it reads, so the
+  fragment stays balanced and within its width. A bracket beside an escape sequence
+  is text rather than the start of a tag, and parsing tagged text takes time in
+  proportion to its length. Every line of a bordered table has the same width under
+  any policy. A continuation indent as wide as its column no longer drops the wrapped
+  text, and a negative width in `col` or a column spec is a template error.
 
   Breaking:
   - `TargetProperties` replaces `ambiguous_width` with

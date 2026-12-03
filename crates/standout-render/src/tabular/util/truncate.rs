@@ -52,6 +52,13 @@ mod tests {
     use crate::tabular::display_width;
 
     #[test]
+    fn a_marker_wider_than_the_budget_is_itself_cut_to_fit() {
+        assert_eq!(truncate_end("hello world", 2, "..."), "..");
+        assert_eq!(truncate_start("hello world", 2, "..."), "..");
+        assert_eq!(truncate_middle("hello world", 2, "..."), "..");
+    }
+
+    #[test]
     fn truncating_a_styled_value_closes_the_colour_it_cut() {
         let styled = "\u{1b}[31mabcdefghijklmno\u{1b}[0m";
 

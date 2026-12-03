@@ -191,6 +191,26 @@ mod tests {
     }
 
     #[test]
+    fn truncation_measures_with_the_policy_it_is_given() {
+        let wide = crate::AmbiguousWidth::Wide;
+        assert_eq!(truncate_to_width_with_policy("≈≈≈≈", 4, wide), "≈…");
+        assert_eq!(truncate_to_width("≈≈≈≈", 4), "≈≈≈≈");
+    }
+
+    #[test]
+    fn a_cut_leaves_brackets_and_backslashes_it_did_not_separate_as_written() {
+        assert_eq!(
+            truncate_to_width("array[0] and more text", 12),
+            "array[0] an…"
+        );
+        assert_eq!(
+            truncate_to_width(r"C:\Users\name\Documents", 12),
+            r"C:\Users\na…"
+        );
+        assert_eq!(truncate_to_width("array[0] and more", 7), r"array\[…");
+    }
+
+    #[test]
     fn test_truncate_to_width_empty() {
         assert_eq!(truncate_to_width("", 5), "");
     }

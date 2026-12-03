@@ -116,7 +116,7 @@ pub(super) fn wrap_ranges(
             let indent = if lines.is_empty() {
                 0
             } else {
-                indent.min(width)
+                indent.min(width - 1)
             };
             let capacity = width - indent;
             let remaining = &text[word.clone()];
@@ -237,17 +237,18 @@ pub(super) mod tests {
         fn wrapped_lines_fit_and_lose_only_glyphs_wider_than_the_column(
             text in words(false),
             width in 1usize..24,
-            indent in 0usize..5,
+            indent in 0usize..30,
             policy in any_policy(),
         ) {
             let lines = wrap_indent_with_policy(&text, width, indent, &policy);
             for line in &lines {
                 prop_assert!(policy.text_width(line) <= width, "{line:?}");
             }
+            let indent = indent.min(width - 1);
             for line in lines.iter().skip(1) {
-                prop_assert!(line.starts_with(&" ".repeat(indent.min(width))));
+                prop_assert!(line.starts_with(&" ".repeat(indent)));
             }
-            let capacity = width - indent.min(width);
+            let capacity = width - indent;
             if text.graphemes(true).all(|glyph| policy.text_width(glyph) <= capacity) {
                 prop_assert_eq!(ink(&lines.concat()), ink(&text));
             }
@@ -313,6 +314,11 @@ pub(super) mod tests {
             wrap(&format!("hi   {red}  red  {reset}"), 4),
             ["hi".to_owned(), format!("{red}red{reset}")]
         );
+        assert_eq!(
+            wrap(&format!("{red}red{reset} next"), 4),
+            [format!("{red}red{reset}"), "next".to_owned()]
+        );
+        assert_eq!(wrap_indent("abc def", 3, 3), ["abc", "  d", "  e", "  f"]);
     }
 
     #[test]

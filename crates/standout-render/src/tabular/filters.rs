@@ -41,7 +41,12 @@ pub(crate) fn register_tabular_filters_with_source(
             let text = stringify(&value).into_owned();
 
             let width = if let Some(w) = width_val.as_i64() {
-                w as usize
+                usize::try_from(w).map_err(|_| {
+                    minijinja::Error::new(
+                        minijinja::ErrorKind::InvalidOperation,
+                        format!("Invalid width: {w}. A width cannot be negative"),
+                    )
+                })?
             } else if let Some(s) = width_val.as_str() {
                 if s == "fill" {
                     kwargs.get::<usize>("width").map_err(|_| {
@@ -190,6 +195,52 @@ mod tests {
 
     use crate::tabular::display_width;
     use crate::tabular::filters::test_data::{setup_env, Item};
+
+    #[test]
+    fn every_width_filter_and_table_measures_with_the_render_policy() {
+        use crate::template::{MiniJinjaEngine, TemplateEngine};
+        use crate::{AmbiguousWidth, GlyphWidths, WidthCalculator};
+
+        let policy = WidthCalculator::new(AmbiguousWidth::Wide)
+            .with_glyph_widths(GlyphWidths::new([("⏲", 2)]).unwrap());
+        let engine = MiniJinjaEngine::new();
+        let table = "{% set t = table([{'width': {'min': 1, 'max': 6}}, {'width': 1}, \
+                     {'width': 'fill'}], separator='|', width=10, rows=[['⏲⏲', 'x', '']]) %}\
+                     {{ t.row(['⏲⏲', 'x', '']) }}";
+        for (template, wide, narrow) in [
+            ("{{ '≈≈≈≈' | col(4) }}", "≈…", "≈≈≈≈"),
+            ("{{ '≈' | pad_right(3) }}|", "≈ |", "≈  |"),
+            ("{{ '≈' | pad_left(3) }}|", " ≈|", "  ≈|"),
+            ("{{ '≈' | pad_center(4) }}|", " ≈ |", " ≈  |"),
+            ("{{ '≈≈≈≈' | truncate_at(4) }}", "≈…", "≈≈≈≈"),
+            ("{{ '≈⏲' | display_width }}", "4", "2"),
+            (table, "⏲⏲|x|   ", "⏲⏲|x|     "),
+        ] {
+            let null = standout_types::RenderData::Null;
+            for (policy, expected) in [(&policy, wide), (&WidthCalculator::default(), narrow)] {
+                let rendered = engine
+                    .render_template_with_render_widths(template, &null, None, policy)
+                    .unwrap();
+                assert_eq!(rendered, expected, "{template} under {policy:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_negative_width_is_an_error_not_a_panic() {
+        let mut env = setup_env();
+        for (name, source) in [
+            ("col", "{{ 'a' | col(-1) }}"),
+            ("table", "{{ tabular([{'width': -1}]).row(['a']) }}"),
+        ] {
+            env.add_template(name, source).unwrap();
+            let error = env.get_template(name).unwrap().render(context!());
+            assert!(
+                error.unwrap_err().to_string().contains("negative"),
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn filter_col_basic() {

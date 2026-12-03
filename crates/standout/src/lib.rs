@@ -62,7 +62,7 @@ pub use standout_bbparser::{
 
 pub use standout_render::TagResolution;
 
-pub use standout_render::truncate_to_width;
+pub use standout_render::{truncate_to_width, truncate_to_width_with_policy};
 
 pub use standout_render::{
     EmbeddedSource, EmbeddedStyles, EmbeddedTemplates, StylesheetResource, TemplateResource,

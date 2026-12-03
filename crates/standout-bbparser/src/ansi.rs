@@ -43,39 +43,44 @@ pub struct AnsiUnit<'a> {
     pub is_escape: bool,
 }
 
-pub fn ansi_units(source: &str) -> impl Iterator<Item = AnsiUnit<'_>> {
-    let mut scanned = 0;
-    let mut plain: Option<(AnsiCodeIterator<'_>, usize)> = None;
-    std::iter::from_fn(move || loop {
-        if let Some((units, offset)) = &mut plain {
-            if let Some((text, is_escape)) = units.next() {
-                let unit = AnsiUnit {
-                    text,
-                    offset: *offset,
-                    is_escape,
-                };
-                *offset += text.len();
-                return Some(unit);
-            }
-            plain = None;
-        }
-        let rest = &source[scanned..];
-        if rest.is_empty() {
-            return None;
-        }
-        let string = control_string(rest).unwrap_or(rest.len()..rest.len());
-        if string.start == 0 {
-            let unit = AnsiUnit {
-                text: &rest[..string.end],
-                offset: scanned,
-                is_escape: true,
-            };
-            scanned += string.end;
-            return Some(unit);
-        }
-        plain = Some((AnsiCodeIterator::new(&rest[..string.start]), scanned));
-        scanned += string.start;
-    })
+pub struct AnsiUnits<'a> {
+    source: &'a str,
+    offset: usize,
+    found: Option<Range<usize>>,
+}
+
+pub fn ansi_units(source: &str) -> AnsiUnits<'_> {
+    AnsiUnits {
+        source,
+        offset: 0,
+        found: None,
+    }
+}
+
+impl<'a> Iterator for AnsiUnits<'a> {
+    type Item = AnsiUnit<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let escape = match self.found.take() {
+            Some(escape) => escape,
+            None if self.offset == self.source.len() => return None,
+            None => next_escape(self.source, self.offset),
+        };
+        let is_escape = escape.start == self.offset;
+        let unit = if is_escape {
+            escape
+        } else {
+            let plain = self.offset..escape.start;
+            self.found = Some(escape).filter(|escape| !escape.is_empty());
+            plain
+        };
+        self.offset = unit.end;
+        Some(AnsiUnit {
+            text: &self.source[unit.clone()],
+            offset: unit.start,
+            is_escape,
+        })
+    }
 }
 
 pub fn strip_escapes(source: &str) -> Cow<'_, str> {
@@ -95,37 +100,59 @@ pub fn strip_escapes(source: &str) -> Cow<'_, str> {
     )
 }
 
-fn control_string(text: &str) -> Option<Range<usize>> {
-    let mut from = 0;
-    while let Some(found) =
-        text[from..].find(['\u{1b}', '\u{90}', '\u{98}', '\u{9d}', '\u{9e}', '\u{9f}'])
-    {
-        let start = from + found;
-        let mut introducer = text[start..].chars();
-        let ends_at_bel = match (introducer.next(), introducer.next()) {
-            (Some('\u{1b}'), Some(']')) | (Some('\u{9d}'), _) => true,
-            (Some('\u{1b}'), Some('P' | 'X' | '^' | '_')) => false,
-            (Some('\u{1b}'), _) => {
-                from = start + 1;
-                continue;
-            }
-            _ => false,
-        };
-        // ESC plus a final byte and a lone C1 introducer are both two bytes.
-        let body = start + 2;
-        for (index, character) in text[body..].char_indices() {
-            let at = body + index;
-            match character {
-                '\u{7}' if ends_at_bel => return Some(start..at + 1),
-                '\u{9c}' => return Some(start..at + 2),
-                '\u{1b}' if text[at + 1..].starts_with('\\') => return Some(start..at + 2),
-                character if character.is_control() => break,
-                _ => {}
-            }
+fn next_escape(source: &str, mut from: usize) -> Range<usize> {
+    while let Some(start) = next_introducer(source, from) {
+        if let Some(len) = escape_len(&source[start..]) {
+            return start..start + len;
         }
-        from = body;
+        from = start + 1;
+    }
+    source.len()..source.len()
+}
+
+// In UTF-8 a C1 control is 0xC2 followed by its own code point.
+fn next_introducer(source: &str, from: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    (from..bytes.len()).find(|&at| match bytes[at] {
+        0x1b => true,
+        0xc2 => matches!(
+            bytes.get(at + 1),
+            Some(0x90 | 0x98 | 0x9b | 0x9d | 0x9e | 0x9f)
+        ),
+        _ => false,
+    })
+}
+
+fn escape_len(text: &str) -> Option<usize> {
+    let mut introducer = text.chars();
+    let ends_at_bel = match (introducer.next()?, introducer.next()) {
+        ('\u{1b}', Some(']')) | ('\u{9d}', _) => true,
+        ('\u{1b}', Some('P' | 'X' | '^' | '_'))
+        | ('\u{90}' | '\u{98}' | '\u{9e}' | '\u{9f}', _) => false,
+        _ => return sequence_len(text),
+    };
+    // ESC plus a final byte and a lone C1 introducer are both two bytes.
+    for (index, character) in text[2..].char_indices() {
+        let at = 2 + index;
+        match character {
+            '\u{7}' if ends_at_bel => return Some(at + 1),
+            '\u{9c}' => return Some(at + 2),
+            '\u{1b}' if text[at + 1..].starts_with('\\') => return Some(at + 2),
+            character if character.is_control() => break,
+            _ => {}
+        }
     }
     None
+}
+
+// No sequence runs past the next introducer, and stopping the matcher there
+// keeps it from applying its own, version-dependent, control string rules.
+fn sequence_len(text: &str) -> Option<usize> {
+    let end = next_introducer(text, 1).unwrap_or(text.len());
+    match AnsiCodeIterator::new(&text[..end]).next() {
+        Some((escape, true)) => Some(escape.len()),
+        _ => None,
+    }
 }
 
 // The codes are ECMA-48 SGR, plus the 73/74/75 superscript extension.
@@ -273,7 +300,9 @@ mod tests {
         "\u{1b}Pq#0;2;0;0;0\u{1b}\\",
         "\u{90}payload\u{9c}",
         "\u{1b}X start of string\u{1b}\\",
+        "\u{98}start of string\u{9c}",
         "\u{1b}^private\u{1b}\\",
+        "\u{9e}private\u{1b}\\",
         "\u{1b}_Gf=100;payload\u{1b}\\",
         "\u{9f}application\u{1b}\\",
     ];
@@ -321,18 +350,28 @@ mod tests {
     #[test]
     fn a_control_string_that_never_ends_cleanly_hides_no_text() {
         for (source, kept) in [
-            ("\u{1b}]0;title", "title"),
-            ("\u{1b}]0;ti\ntle\u{7} after", "tle\u{7} after"),
-            ("\u{1b}Ppayload\u{7} after", "payload\u{7} after"),
-            ("\u{1b}]0;a\u{1b}[31mb\u{7}c", "b\u{7}c"),
-            ("\u{9d}never closed", "never closed"),
+            ("\u{1b}]0;title", "\u{1b}]0;title"),
+            ("\u{1b}]0;ti\ntle\u{7} after", "\u{1b}]0;ti\ntle\u{7} after"),
+            ("\u{1b}Ppayload\u{7} after", "\u{1b}Ppayload\u{7} after"),
+            ("\u{1b}]0;a\u{1b}[31mb\u{7}c", "\u{1b}]0;ab\u{7}c"),
+            ("\u{9d}never closed", "\u{9d}never closed"),
+            ("\u{1b}]0;a\u{7}\u{1b}]0;b", "\u{1b}]0;b"),
+            ("\u{1b}\u{1b}[31mred", "\u{1b}red"),
         ] {
-            let stripped = strip_escapes(source);
-            assert!(stripped.ends_with(kept), "{source:?} -> {stripped:?}");
+            assert_eq!(strip_escapes(source), kept, "{source:?}");
             let rebuilt: String = ansi_units(source).map(|unit| unit.text).collect();
             assert_eq!(rebuilt, source);
         }
-        assert!(strip_escapes("\u{1b}]0;a\u{7}\u{1b}]0;b").ends_with("0;b"));
+    }
+
+    #[test]
+    fn plain_text_between_sequences_is_one_unit() {
+        let units: Vec<_> = ansi_units("a\u{1b}]b\u{9d}c\u{1b}[31md").collect();
+        assert_eq!(
+            units.iter().map(|unit| unit.text).collect::<Vec<_>>(),
+            ["a\u{1b}]b\u{9d}c", "\u{1b}[31m", "d"]
+        );
+        assert!(!units[0].is_escape && units[1].is_escape && !units[2].is_escape);
     }
 
     #[test]

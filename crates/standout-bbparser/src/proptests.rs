@@ -24,8 +24,59 @@ fn ansi_control() -> impl Strategy<Value = &'static str> {
     ])
 }
 
+fn markup_soup() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop::sample::select(vec![
+            "a",
+            "\u{e9}",
+            " ",
+            "[",
+            "]",
+            "\\",
+            "/",
+            "[b]",
+            "[/b]",
+            "[0]",
+            "\x1b[31m",
+            "\x1b]8;;u\x1b\\",
+        ]),
+        0..12,
+    )
+    .prop_map(|pieces| pieces.concat())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn a_fragment_reads_as_the_characters_it_was_cut_from_whatever_surrounds_it(
+        source in markup_soup(),
+        start in 0usize..16,
+        len in 0usize..16,
+    ) {
+        let styled = StyledText::parse(&source);
+        let visible: Vec<char> = styled.visible_text().chars().collect();
+        let start = start.min(visible.len());
+        let end = (start + len).min(visible.len());
+        let expected: String = visible[start..end].iter().collect();
+        let fragment = styled.select_range(start..end);
+        prop_assert_eq!(&StyledText::parse(&fragment).visible_text(), &expected, "{:?}", fragment);
+
+        // The whole text is the source itself, unbalanced if it was written so.
+        if start == 0 && end == visible.len() {
+            return Ok(());
+        }
+        let framed = format!("[z]{fragment}[/z]\\[");
+        let reparsed = StyledText::parse(&framed);
+        prop_assert_eq!(reparsed.visible_text(), format!("{expected}["), "{:?}", framed);
+        let mut frame = Vec::new();
+        reparsed.visit(|event| match event {
+            StyledTextEvent::OpenTag("z") => frame.push("open"),
+            StyledTextEvent::CloseTag("z") => frame.push("close"),
+            _ => {}
+        });
+        prop_assert_eq!(frame, ["open", "close"], "{:?}", framed);
+    }
 
     #[test]
     fn keep_mode_roundtrip(content in plain_text()) {

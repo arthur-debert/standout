@@ -182,8 +182,16 @@ impl Table {
         let chars = self.border.chars();
         let policy = self.formatter.width_policy();
         let horizontal = policy.char_width(chars.horizontal);
-        let interior = (self.formatter.rendered_width() + 2 * policy.char_width(chars.vertical))
-            .saturating_sub(policy.char_width(chars.top_left) + policy.char_width(chars.top_right));
+        let row = self.formatter.rendered_width() + 2 * policy.char_width(chars.vertical);
+        let ends = [
+            (chars.top_left, chars.top_right),
+            (chars.left_t, chars.right_t),
+            (chars.bottom_left, chars.bottom_right),
+        ]
+        .map(|(left, right)| policy.char_width(left) + policy.char_width(right));
+        let Some(interior) = row.checked_sub(ends[0]) else {
+            return ends.into_iter().max().unwrap_or(0) - row;
+        };
         match interior.checked_rem(horizontal) {
             Some(remainder) if remainder > 0 => horizontal - remainder,
             _ => 0,
@@ -505,6 +513,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_row_narrower_than_its_corners_is_padded_out_to_them() {
+        let policy = WidthCalculator::new(AmbiguousWidth::Wide)
+            .with_glyph_widths(crate::GlyphWidths::new([("│", 1)]).unwrap());
+        let spec = TabularSpec::builder().column(Col::fixed(1)).build();
+        let table = Table::with_policy(spec, 8, &policy)
+            .border(BorderStyle::Light)
+            .row_separator(true);
+        let rendered = table.render(&[vec!["a"], vec!["b"]]);
+        let widths: Vec<usize> = rendered
+            .lines()
+            .map(|line| policy.visible_width(line))
+            .collect();
+        assert_eq!(widths, [4; 5], "{rendered}");
     }
 
     #[test]

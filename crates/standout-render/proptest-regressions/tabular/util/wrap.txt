@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 07215151b72d655872275b49b1082914d6ac2253aed599b9b07d7d89a48a4e18 # shrinks to text = "≈≈≈", width = 5, indent = 4, policy = WidthCalculator { ambiguous_width: Narrow, glyph_widths: GlyphWidths([("⏲", 2), ("👩\u{200d}💻", 1), ("≈", 2)]) }
+cc 6b600ca544e6df734637c02ee426378107f92e443afc390dfefe2ee010464ca3 # shrinks to text = "Δa ✈aa", width = 1, indent = 1, policy = WidthCalculator { ambiguous_width: Narrow, glyph_widths: GlyphWidths([]) }

@@ -228,7 +228,12 @@ fn parse_sub_column(value: &Value) -> Result<SubColumn, minijinja::Error> {
 
 fn parse_width(value: &Value) -> Result<Width, minijinja::Error> {
     if let Some(n) = value.as_i64() {
-        return Ok(Width::Fixed(n as usize));
+        return usize::try_from(n).map(Width::Fixed).map_err(|_| {
+            minijinja::Error::new(
+                minijinja::ErrorKind::InvalidOperation,
+                format!("invalid width: {n} (a width cannot be negative)"),
+            )
+        });
     }
 
     if let Some(s) = value.as_str() {

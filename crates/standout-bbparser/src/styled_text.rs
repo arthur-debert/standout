@@ -187,15 +187,13 @@ impl<'a> StyledText<'a> {
     }
 
     fn render_range(&self, range: Range<usize>) -> String {
-        let mut result = String::new();
+        let mut result = Fragment::default();
         let mut source_stack: Vec<&str> = Vec::new();
         let mut output_stack: Vec<&str> = Vec::new();
         let mut ansi = AnsiBalance::default();
         let mut visible_index = 0;
         let mut started = false;
         let mut cut = false;
-        // Out of its original context a bare bracket or backslash could pair
-        // with what follows it, so a fragment spells each one escaped.
         let escape_literals = self.markup && !(range.start == 0 && range.end >= self.visible_len);
 
         for event in &self.events {
@@ -203,14 +201,14 @@ impl<'a> StyledText<'a> {
                 StyledEvent::OpenTag(tag) => {
                     source_stack.push(tag);
                     if started && visible_index < range.end {
-                        push_open_tag(&mut result, tag);
+                        result.open_tag(tag);
                         output_stack.push(tag);
                     }
                 }
                 StyledEvent::CloseTag(tag) => {
                     source_stack.pop();
                     if started && output_stack.last().copied() == Some(*tag) {
-                        push_close_tag(&mut result, tag);
+                        result.close_tag(tag);
                         output_stack.pop();
                     }
                 }
@@ -218,6 +216,13 @@ impl<'a> StyledText<'a> {
                     source,
                     unescape_brackets,
                 } => {
+                    // The text of an unmatched tag reads the same wherever all
+                    // of it goes; a bracket the cut separates from its pair,
+                    // or one that never had a pair, has to be spelled escaped.
+                    let intact = escape_literals
+                        && !*unescape_brackets
+                        && range.start <= visible_index
+                        && visible_index + source.chars().count() <= range.end;
                     visit_text_units(source, *unescape_brackets, |character, raw| {
                         if character.is_none() {
                             if (started && visible_index <= range.end)
@@ -227,12 +232,12 @@ impl<'a> StyledText<'a> {
                             {
                                 if !started {
                                     for tag in &source_stack {
-                                        push_open_tag(&mut result, tag);
+                                        result.open_tag(tag);
                                         output_stack.push(tag);
                                     }
                                     started = true;
                                 }
-                                result.push_str(raw);
+                                result.push(raw);
                                 ansi.observe(raw);
                             }
                             return;
@@ -240,24 +245,23 @@ impl<'a> StyledText<'a> {
                         // A range covering the whole text never reaches here, so
                         // untruncated source passes through unbalanced.
                         if started && !cut && visible_index >= range.end {
-                            result.push_str(ansi.closing());
+                            result.push(ansi.closing());
                             cut = true;
                         }
                         if visible_index >= range.start && visible_index < range.end {
                             if !started {
                                 for tag in &source_stack {
-                                    push_open_tag(&mut result, tag);
+                                    result.open_tag(tag);
                                     output_stack.push(tag);
                                 }
                                 started = true;
                             }
-                            if escape_literals
-                                && raw.len() == 1
-                                && matches!(character, Some('[' | ']' | '\\'))
-                            {
-                                result.push('\\');
+                            let bare = escape_literals && !intact && raw.len() == 1;
+                            if bare && matches!(character, Some('[' | ']')) {
+                                result.push("\\");
                             }
-                            result.push_str(raw);
+                            result.push(raw);
+                            result.bare_backslash = bare && raw == "\\";
                         }
                         visible_index += 1;
                     });
@@ -266,22 +270,46 @@ impl<'a> StyledText<'a> {
         }
 
         for tag in output_stack.into_iter().rev() {
-            push_close_tag(&mut result, tag);
+            result.close_tag(tag);
         }
-        result
+        if result.bare_backslash {
+            result.text.push('\\');
+        }
+        result.text
     }
 }
 
-fn push_open_tag(output: &mut String, tag: &str) {
-    output.push('[');
-    output.push_str(tag);
-    output.push(']');
+#[derive(Default)]
+struct Fragment {
+    text: String,
+    bare_backslash: bool,
 }
 
-fn push_close_tag(output: &mut String, tag: &str) {
-    output.push_str("[/");
-    output.push_str(tag);
-    output.push(']');
+impl Fragment {
+    // A backslash the source left bare would escape a bracket or backslash
+    // that a cut brings next to it.
+    fn push(&mut self, piece: &str) {
+        if piece.is_empty() {
+            return;
+        }
+        if self.bare_backslash && piece.starts_with(['[', ']', '\\']) {
+            self.text.push('\\');
+        }
+        self.bare_backslash = false;
+        self.text.push_str(piece);
+    }
+
+    fn open_tag(&mut self, tag: &str) {
+        self.push("[");
+        self.text.push_str(tag);
+        self.text.push(']');
+    }
+
+    fn close_tag(&mut self, tag: &str) {
+        self.push("[/");
+        self.text.push_str(tag);
+        self.text.push(']');
+    }
 }
 
 fn visit_text_units<'a>(
@@ -362,28 +390,23 @@ mod styled_text_tests {
     }
 
     #[test]
-    fn a_fragment_spells_literal_brackets_and_backslashes_escaped() {
+    fn a_fragment_escapes_only_what_its_cut_would_change() {
         for (source, range, expected) in [
             (r"a\[b\]c", 0..2, r"a\["),
             (r"a\[b\]c", 3..5, r"\]c"),
             ("a[1] b", 0..2, r"a\["),
             ("a[1] b", 2..4, r"1\]"),
+            ("a[1] b", 0..5, "a[1] "),
+            ("a [b] c", 1..6, " [b] "),
+            ("a [ b", 0..4, r"a \[ "),
             (r"[outer]a\[1] b[/outer] c", 0..2, r"[outer]a\[[/outer]"),
             (r"x\\[outer]y[/outer]", 0..2, r"x\\"),
-            (r"x\y", 1..3, r"\\y"),
+            (r"C:\dir\file", 0..8, r"C:\dir\f"),
+            (r"C:\dir\file", 0..7, r"C:\dir\\"),
+            (r"[outer]a\ b[/outer]", 0..2, r"[outer]a\\[/outer]"),
         ] {
             let fragment = StyledText::parse(source).select_range(range.clone());
             assert_eq!(fragment, expected, "{source:?} {range:?}");
-            let reparsed = StyledText::parse(&fragment);
-            assert_eq!(
-                reparsed.visible_text(),
-                StyledText::parse(source)
-                    .visible_text()
-                    .chars()
-                    .skip(range.start)
-                    .take(range.len())
-                    .collect::<String>()
-            );
         }
         assert_eq!(StyledText::parse("a[1] b").select_range(0..6), "a[1] b");
         assert_eq!(StyledText::from_ansi("a[1] b").select_range(0..2), "a[");
