@@ -137,6 +137,8 @@ Attach a palette to a theme with `Theme::with_palette()`.
 | `text-decoration: line-through` | Strikethrough     |
 | `visibility: hidden`            | Hidden text       |
 
+CSS opacity below `1` (or `100%`) enables faint text. Full opacity clears faint styling.
+
 ---
 
 ## Adaptive Styles (Light/Dark Mode)
