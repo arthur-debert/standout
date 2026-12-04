@@ -218,7 +218,7 @@ You can find comprehensive documentation in our book: **[standout.magik.works](h
 
 Contributions welcome. Use the [issue tracker](https://github.com/arthur-debert/standout/issues) for bugs and feature requests.
 
-Install Git, Bash, [Nix](https://determinate.systems/nix-installer), and Python 3.11 (available as `python3.11`, for the release verifier). `flake.nix` defines the dev shell: the Rust toolchain from `rust-toolchain.toml`, Lefthook, Prettier, markdownlint, ShellCheck, sccache, cargo-release, and Doppler. Prepare a checkout once, then run the same checks as CI:
+Install Git, Bash, [Nix](https://determinate.systems/nix-installer), and Python 3.11 (available as `python3.11`, for the release verifier). `flake.nix` defines the dev shell: the Rust toolchain from `rust-toolchain.toml`, Lefthook, Prettier, markdownlint, ShellCheck, sccache, and Doppler; a `release` shell adds cargo-release for `scripts/release/publish`. Prepare a checkout once, then run the same checks as CI:
 
 ```bash
 scripts/session-start

@@ -41,17 +41,19 @@
           mkShell = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.mkShellNoCC else pkgs.mkShell;
           # The publisher was tested with this cargo-release and the toolchain
           # in rust-toolchain.toml; nixpkgs ships a later major version.
-          cargo-release = pkgs.cargo-release.overrideAttrs (finalAttrs: _: {
-            version = "0.25.22";
-            src = pkgs.fetchFromGitHub {
-              owner = "crate-ci";
-              repo = "cargo-release";
-              tag = "v${finalAttrs.version}";
-              hash = "sha256-NFI7UIHbo1xcH+pXim3ar8hvkn2EdIFpI2rpsivhVHg=";
-            };
-            cargoHash = "sha256-RJfg11FyecDKFIsXx5c3R/qC5c81N3WYjd2pU4sw/ng=";
-            doCheck = false;
-          });
+          cargo-release = pkgs.cargo-release.overrideAttrs (
+            finalAttrs: _: {
+              version = "0.25.22";
+              src = pkgs.fetchFromGitHub {
+                owner = "crate-ci";
+                repo = "cargo-release";
+                tag = "v${finalAttrs.version}";
+                hash = "sha256-NFI7UIHbo1xcH+pXim3ar8hvkn2EdIFpI2rpsivhVHg=";
+              };
+              cargoHash = "sha256-RJfg11FyecDKFIsXx5c3R/qC5c81N3WYjd2pU4sw/ng=";
+              doCheck = false;
+            }
+          );
           # scripts/nix-shell.sh computes the same hash to tell whether it
           # already runs inside this checkout's current shell.
           shellId = builtins.hashString "sha256" (
@@ -60,27 +62,36 @@
             + builtins.readFile ./rust-toolchain.toml
             + builtins.readFile ./scripts/cache-env.sh
           );
+          tools = with pkgs; [
+            rust
+            sccache
+            doppler
+            git
+            jq
+            lefthook
+            markdownlint-cli
+            prettier
+            python3
+            shellcheck
+          ];
+          # NAME is empty for the default shell; scripts/nix-shell.sh expects
+          # STANDOUT_NIX_SHELL to be NAME-shellId otherwise.
+          shellHook = name: ''
+            export STANDOUT_NIX_SHELL=${pkgs.lib.optionalString (name != "") "${name}-"}${shellId}
+            source ${./scripts/cache-env.sh} || exit 1
+            ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "unset MACOSX_DEPLOYMENT_TARGET"}
+          '';
         in
         {
           default = mkShell {
-            packages = with pkgs; [
-              rust
-              cargo-release
-              sccache
-              doppler
-              git
-              jq
-              lefthook
-              markdownlint-cli
-              prettier
-              python3
-              shellcheck
-            ];
-            shellHook = ''
-              export STANDOUT_NIX_SHELL=${shellId}
-              source ${./scripts/cache-env.sh} || exit 1
-              ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "unset MACOSX_DEPLOYMENT_TARGET"}
-            '';
+            packages = tools;
+            shellHook = shellHook "";
+          };
+          # cargo-release builds from source (no binary cache has it), so only
+          # the publisher's shell carries it.
+          release = mkShell {
+            packages = tools ++ [ cargo-release ];
+            shellHook = shellHook "release";
           };
         }
       );
