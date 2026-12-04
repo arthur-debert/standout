@@ -2,16 +2,10 @@
 set -euo pipefail
 
 project_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+# shellcheck source=scripts/nix-shell.sh
+source "$project_root/scripts/nix-shell.sh"
+standout_enter_nix_shell "$project_root" "$0" "$@"
 cd "$project_root"
-# shellcheck source=scripts/agent-env
-source scripts/agent-env
-
-for tool in node markdownlint prettier shellcheck; do
-    [[ -x "$project_root/.quality-tools/bin/$tool" ]] || {
-        printf '%s is required; run scripts/install-quality-tools\n' "$tool" >&2
-        exit 1
-    }
-done
 
 printf 'Checking JSON and YAML formatting\n'
 files=()
@@ -61,14 +55,10 @@ if [[ ${1:-} == --staged ]]; then
     rust_changes=$(git diff --cached --name-only --no-renames -- \
         '*.rs' ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' \
         '.cargo/config' '.cargo/config.toml' 'rust-toolchain' 'rust-toolchain.toml' \
-        'rustfmt.toml' '.rustfmt.toml' 'clippy.toml' '.clippy.toml' 'scripts/rustc-wrapper')
+        'rustfmt.toml' '.rustfmt.toml' 'clippy.toml' '.clippy.toml' \
+        'flake.nix' 'flake.lock' 'scripts/cache-env.sh')
     [[ -n "$rust_changes" ]] || exit 0
 fi
-
-[[ -x "$project_root/.quality-tools/bin/sccache" ]] || {
-    printf 'sccache is required; run scripts/install-quality-tools\n' >&2
-    exit 1
-}
 
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
 if [[ "$CARGO_TARGET_DIR" != /* ]]; then

@@ -1,4 +1,7 @@
-lefthook: .quality-tools/bin/lefthook
+# Git runs Lefthook from the dev shell. The terminal, this hook, and GitHub
+# Actions all run scripts/quality.
+lefthook: bash scripts/lefthook
+assert_lefthook_installed: true
 
 pre-commit:
   commands:

@@ -1,0 +1,7 @@
+# Workflows pin Actions to commit SHAs; Dependabot proposes each update as a PR.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

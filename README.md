@@ -218,32 +218,22 @@ You can find comprehensive documentation in our book: **[standout.magik.works](h
 
 Contributions welcome. Use the [issue tracker](https://github.com/arthur-debert/standout/issues) for bugs and feature requests.
 
-Install Git, Bash, rustup, Node.js/npm, curl, and Python 3.11 (available as `python3.11`). Bootstrap the repository's tool versions and pre-commit hook, then run the same checks as CI:
+Install Git, Bash, [Nix](https://determinate.systems/nix-installer), and Python 3.11 (available as `python3.11`, for the release verifier). `flake.nix` defines the dev shell: the Rust toolchain from `rust-toolchain.toml`, Lefthook, Prettier, markdownlint, ShellCheck, sccache, cargo-release, and Doppler. Prepare a checkout once, then run the same checks as CI:
 
 ```bash
 scripts/session-start
 scripts/quality
 ```
 
-Create a worktree and launch either installed agent CLI, or create a worktree directly:
+`scripts/session-start` builds the dev shell and installs the pre-commit hook. Claude and Codex run it when a session or sub-agent starts; select the **standout** local environment for a new Codex Desktop worktree to run it during setup. Repository scripts that need the pinned tools re-run themselves inside the shell (`scripts/nix-shell.sh`). For interactive work, use `nix develop` or allow the `.envrc` with direnv.
 
-```bash
-scripts/agent-start codex my-change
-scripts/agent-start claude another-change
-scripts/worktree third-change main
-```
-
-`scripts/worktree BRANCH [BASE]` defaults new branches to the current commit. Worktrees use writable `WORKSPACES` (default `/Volumes/workspace/trees`), otherwise `${XDG_DATA_HOME:-$HOME/.local/share}/standout/worktrees`.
-
-Native Codex sessions require a trusted project and reviewed hooks through `/hooks`. Select the **standout** local environment for a new Codex Desktop worktree to install tools and the Git hook during setup. Sessions with restricted networking or Git metadata access can reuse tools from setup or a matching shared cache. For an existing checkout that needs tools, run `scripts/session-start` from a terminal with network access. Set **Settings → Worktrees → Worktree root** to choose the application's worktree directory. Claude's native `--worktree` uses the repository hook.
+Cargo compiles through sccache (`.cargo/config.toml`). The dev shell chooses its storage in `scripts/cache-env.sh`: a `standout` subdirectory of the local cache disk named by `SCCACHE_DIR` (or the dev-device settings) when it exists, and otherwise the shared GCS bucket, with the key from `SCCACHE_GCS_KEY` or your Doppler login. `scripts/check-cache` compiles a probe twice and fails unless sccache wrote it and read it back.
 
 Publishing requires authenticated Doppler and GitHub CLI access, Git push permission, and the crates.io token from Doppler's `github/prd` configuration. Preview a patch release before executing it:
 
 ```bash
-source scripts/agent-env
-scripts/install-release-tools
-doppler run --project github --config prd -- cargo release --workspace patch
-doppler run --project github --config prd -- cargo release --workspace patch --execute
+doppler run --project github --config prd -- scripts/release/publish patch
+doppler run --project github --config prd -- scripts/release/publish patch --execute
 ```
 
 Dispatch the same publisher with `gh workflow run publish.yml --ref main -f bump=patch`; `minor` and `major` are also accepted. Use the branch containing the workflow with `--ref` when publishing from another branch.
