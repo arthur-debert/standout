@@ -2,23 +2,22 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(git rev-parse --show-toplevel)/scripts/session-start\"",
-            "timeout": 600
+            "command": "repo=$(git rev-parse --show-toplevel) && bash \"$repo/scripts/session-start\"",
+            "timeout": 900
           }
         ]
       }
     ],
-    "WorktreeCreate": [
+    "SubagentStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && bash scripts/worktree --hook",
-            "timeout": 600
+            "command": "repo=$(git rev-parse --show-toplevel) && bash \"$repo/scripts/session-start\"",
+            "timeout": 900
           }
         ]
       }

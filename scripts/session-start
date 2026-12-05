@@ -1,63 +1,7 @@
 #!/usr/bin/env bash
+# Prepares a checkout for a session or sub-agent: builds or reuses the dev
+# shell and installs the Git hooks. Claude and Codex run it from their
+# SessionStart and SubagentStart hooks.
 set -euo pipefail
-
-cd "$(git rev-parse --show-toplevel)"
-source scripts/agent-env
-standout_tools_key=$(scripts/install-quality-tools --cache-key)
-standout_reuse_only=false
-if [[ ${1:-} == --hook ]] &&
-  [[ ${CODEX_SANDBOX_NETWORK_DISABLED:-} == 1 || ! -w $(git rev-parse --git-common-dir) ]]; then
-  standout_reuse_only=true
-  if [[ -f .quality-tools/.installed && $(<.quality-tools/.installed) == "$standout_tools_key" ]]; then
-    exit 0
-  fi
-fi
-
-if [[ ! -e .quality-tools || -L .quality-tools ]]; then
-  standout_tools_root="${XDG_CACHE_HOME:-$HOME/.cache}/standout/tools"
-  if [[ -d $WORKSPACES ]]; then
-    standout_workspace_tools="$(cd "$WORKSPACES" && pwd -P)/.standout-tools"
-    if [[ -d $standout_workspace_tools/$standout_tools_key ||
-      ( ! -d $standout_tools_root/$standout_tools_key && -w $WORKSPACES ) ]]; then
-      standout_tools_root="$standout_workspace_tools"
-    fi
-  fi
-  standout_tools="$standout_tools_root/$standout_tools_key"
-  if [[ ! -d $standout_tools ]] && ! $standout_reuse_only; then
-    mkdir -p "$standout_tools_root"
-    standout_install=$(mktemp -d "$standout_tools_root/install-XXXXXX")
-    trap 'rm -rf "$standout_install"' EXIT
-    scripts/install-quality-tools "$standout_install" >&2
-    python3 - "$standout_install" "$standout_tools" <<'PY'
-import errno
-import os
-import sys
-
-try:
-    os.rename(sys.argv[1], sys.argv[2])
-except OSError as error:
-    if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
-        raise
-PY
-  fi
-  if [[ -d $standout_tools ]]; then
-    ln -sfn "$standout_tools" .quality-tools
-  fi
-elif ! $standout_reuse_only; then
-  scripts/install-quality-tools >&2
-fi
-
-if $standout_reuse_only; then
-  if [[ ! -f .quality-tools/.installed || $(<.quality-tools/.installed) != "$standout_tools_key" ]]; then
-    printf 'Standout quality tools are missing or out of date. Run scripts/session-start from a terminal with network access.\n' >&2
-  fi
-  exit 0
-fi
-
-lefthook install >&2
-
-if [[ -n ${CLAUDE_ENV_FILE:-} ]]; then
-  printf 'source %q\n' "$PWD/scripts/agent-env" >> "$CLAUDE_ENV_FILE"
-fi
-
-printf 'Git pre-commit hook installed. Use scripts/quality for checks and scripts/worktree NAME [BASE] for worktrees.\n'
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+bash scripts/lefthook install

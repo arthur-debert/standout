@@ -1,10 +1,11 @@
 # Development
 
-Run `scripts/install-quality-tools` once to install the repository's tool versions.
+`flake.nix` defines the dev shell with the Rust toolchain and every repository
+tool; `scripts/session-start` builds it and installs the pre-commit hook.
 Run `scripts/quality` before committing; Lefthook and GitHub Actions run the same
 command. Use native Git and GitHub CLI for branches and pull requests.
 
-Keep changes in isolated worktrees. Open draft pull requests with a short
+Keep changes in isolated checkouts. Open draft pull requests with a short
 `## Context` section describing the change and its verification. For a feature
 branch, target that branch and integrate reviewed changes there. A human approves
 merges into `main` unless they explicitly authorize the operation.
