@@ -10,7 +10,7 @@ repository = "https://github.com/arthur-debert/standout"
 
 [dependencies]
 regex = "1.11"
-thiserror = "2.0"
+thiserror = { workspace = true }
 
 [dev-dependencies]
-proptest = "1.5"
+proptest = { workspace = true }

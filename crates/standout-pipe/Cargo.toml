@@ -9,8 +9,8 @@ categories = ["command-line-interface"]
 repository = "https://github.com/arthur-debert/standout"
 
 [dependencies]
-thiserror = "2"
+thiserror = { workspace = true }
 wait-timeout = "0.2"
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }

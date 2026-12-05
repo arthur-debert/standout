@@ -9,7 +9,7 @@ categories = ["command-line-interface", "parser-implementations"]
 repository = "https://github.com/arthur-debert/standout"
 
 [dependencies]
-console = "0.16"
+console = { workspace = true }
 
 [dev-dependencies]
-proptest = "1"
+proptest = { workspace = true }
