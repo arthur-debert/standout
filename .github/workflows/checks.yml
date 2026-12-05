@@ -22,6 +22,9 @@ jobs:
   quality:
     name: Format, lint, and test
     runs-on: ${{ inputs.macos && 'macos-15' || 'ubuntu-24.04' }}
+    env:
+      # Empty on pull requests from forks, which receive no secrets.
+      DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
@@ -29,13 +32,22 @@ jobs:
 
       # Exports SCCACHE_GCS_KEY, which scripts/cache-env.sh hands to sccache.
       - name: Load secrets from Doppler
+        if: env.DOPPLER_TOKEN != ''
         uses: DopplerHQ/secrets-fetch-action@451892f16195f9ac360e1a5bcbf0b5fd0e957534 # v2.0.0
         with:
-          doppler-token: ${{ secrets.DOPPLER_TOKEN }}
+          doppler-token: ${{ env.DOPPLER_TOKEN }}
           inject-env-vars: true
+
+      # Without the GCS key, scripts/cache-env.sh uses a local cache directory;
+      # this one starts empty, so such a run compiles everything.
+      - name: Use a runner-local compiler cache
+        if: env.DOPPLER_TOKEN == ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/sccache"
+          echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
 
       - name: Run repository quality checks
         run: scripts/quality
 
-      - name: Verify that sccache writes and reads GCS
+      - name: Verify that sccache writes and reads its storage
         run: scripts/check-cache
