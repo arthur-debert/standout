@@ -32,14 +32,17 @@ standout_gcs_key() {
 	fi
 }
 
-# A running server keeps the storage it started with, so a server on this port
-# that reports other storage is stopped; the next compilation starts one with
-# the settings below.
-standout_stop_other_server() {
-	local expected=$1 location
-	(exec 3<>"/dev/tcp/127.0.0.1/$SCCACHE_SERVER_PORT") 2>/dev/null || return 0
-	location=$(sccache --show-stats --stats-format=json 2>/dev/null | jq -r '.cache_location // empty') || return 0
-	[[ $location == *"$expected"* ]] || sccache --stop-server >/dev/null 2>&1 || true
+standout_server_listening() {
+	(exec 3<>"/dev/tcp/127.0.0.1/$SCCACHE_SERVER_PORT") 2>/dev/null
+}
+
+# Succeeds when the server on this port reports storage containing EXPECTED
+# and, when MODE is given, that effective cache mode.
+standout_server_uses() {
+	local stats
+	stats=$(sccache --show-stats --stats-format=json 2>/dev/null) || return 1
+	[[ $(jq -r '.cache_location // empty' <<<"$stats") == *"$1"* ]] || return 1
+	[[ -z ${2:-} || $(jq -r '.effective_cache_mode // empty' <<<"$stats") == "$2" ]]
 }
 
 if [[ -z ${SCCACHE_DIR:-} && -z ${CI:-} && -r $standout_device_env ]]; then
@@ -59,6 +62,10 @@ if [[ -n ${SCCACHE_DIR:-} && -d $SCCACHE_DIR && -w $SCCACHE_DIR ]]; then
 	[[ $SCCACHE_DIR == */standout ]] || SCCACHE_DIR="$SCCACHE_DIR/standout"
 	mkdir -p "$SCCACHE_DIR" || return 1
 	export SCCACHE_DIR
+	# sccache reads only a one-letter unit: 100GB would fall back to 10 GiB.
+	if [[ ${SCCACHE_CACHE_SIZE:-} =~ ^[0-9]+[kKmMgGtT][bB]$ ]]; then
+		SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE%?}
+	fi
 	if [[ -n ${SCCACHE_CACHE_SIZE:-} ]]; then
 		export SCCACHE_CACHE_SIZE
 	else
@@ -67,7 +74,11 @@ if [[ -n ${SCCACHE_DIR:-} && -d $SCCACHE_DIR && -w $SCCACHE_DIR ]]; then
 	# sccache refuses to start when a GCS variable is set without a bucket.
 	unset "${!SCCACHE_GCS_@}"
 	export SCCACHE_SERVER_PORT=4287
-	standout_stop_other_server "\"$SCCACHE_DIR\""
+	# A running server keeps the storage it started with; stop one that
+	# reports other storage so the next compilation starts one with this.
+	if standout_server_listening && ! standout_server_uses "\"$SCCACHE_DIR\""; then
+		sccache --stop-server >/dev/null 2>&1 || true
+	fi
 else
 	unset SCCACHE_DIR SCCACHE_CACHE_SIZE
 	export SCCACHE_GCS_BUCKET=code-reviews-gh-sccache
@@ -80,5 +91,21 @@ else
 		return 1
 	}
 	unset SCCACHE_GCS_KEY
-	standout_stop_other_server "name: $SCCACHE_GCS_BUCKET, prefix: /$SCCACHE_GCS_KEY_PREFIX/"
+	# GCS answers concurrent startup checks with HTTP 429, and a server that
+	# got one stays read-only. Start the server here and accept it only once
+	# it writes to this bucket and prefix, retrying with backoff.
+	standout_gcs_location="name: $SCCACHE_GCS_BUCKET, prefix: /$SCCACHE_GCS_KEY_PREFIX/"
+	for standout_attempt in 1 2 3 4 5 6; do
+		if standout_server_listening; then
+			standout_server_uses "$standout_gcs_location" ReadWrite && break
+			sccache --stop-server >/dev/null 2>&1 || true
+		fi
+		if ((standout_attempt == 6)); then
+			echo "cache-env: the sccache server could not write to GCS ($standout_gcs_location)" >&2
+			return 1
+		fi
+		((standout_attempt == 1)) || sleep $((1 << (standout_attempt - 2)))
+		sccache --start-server >/dev/null 2>&1 || true
+	done
+	unset standout_attempt standout_gcs_location
 fi
