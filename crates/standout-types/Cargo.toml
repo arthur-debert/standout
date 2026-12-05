@@ -10,9 +10,9 @@ repository = "https://github.com/arthur-debert/standout"
 
 [dependencies]
 minijinja = { version = "2", features = ["preserve_order"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
 indexmap = { version = "2", features = ["serde"] }
 
 [dev-dependencies]
-serde_json = { version = "1", features = ["raw_value", "arbitrary_precision"] }
+serde_json = { workspace = true, features = ["raw_value", "arbitrary_precision"] }

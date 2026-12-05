@@ -12,11 +12,11 @@ repository = "https://github.com/arthur-debert/standout"
 standout = { version = "15.0.0", path = "../standout", default-features = false, features = ["test-support"] }
 standout-input = { version = "15.0.0", path = "../standout-input" }
 standout-render = { version = "15.0.0", path = "../standout-render", default-features = false, features = ["test-support"] }
-clap = { version = "4", features = ["derive", "help"] }
-console = "0.16"
-serde_json = { version = "1", features = ["preserve_order"] }
-serial_test = "3"
-tempfile = "3"
+clap = { workspace = true, features = ["default", "derive", "help"] }
+console = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
+serial_test = { workspace = true }
+tempfile = { workspace = true }
 
 # run_pty's openpty/termios/ioctl calls; a pty is a Unix object.
 [target.'cfg(unix)'.dependencies]
@@ -29,7 +29,7 @@ os-theme = ["standout/os-theme", "standout-render/os-theme"]
 
 [dev-dependencies]
 standout-fixtures = { path = "../standout-fixtures" }
-anyhow = "1"
-insta = "1.46.1"
-serde = { version = "1", features = ["derive"] }
-serde_yaml = { package = "yaml_serde", version = "0.10" }
+anyhow = { workspace = true }
+insta = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_yaml = { workspace = true }

@@ -10,13 +10,13 @@ repository = "https://github.com/arthur-debert/standout"
 todo-core = { path = "../todo-core", version = "15.0.0" }
 standout = { path = "../../standout", version = "15.0.0" }
 
-anyhow = "1"
-clapfig = "0.27"
-clap = { version = "4", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+anyhow = { workspace = true }
+clapfig = { workspace = true, features = ["default"] }
+clap = { workspace = true, features = ["default", "derive"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 standout-test = { path = "../../standout-test", version = "15.0.0" }
-serial_test = "3"
-tempfile = "3"
+serial_test = { workspace = true }
+tempfile = { workspace = true }

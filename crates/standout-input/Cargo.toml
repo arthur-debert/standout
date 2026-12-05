@@ -17,13 +17,13 @@ inquire = ["dep:inquire"]
 # dialoguer = ["dep:dialoguer"]  # Future
 
 [dependencies]
-thiserror = "2"
-clap = { version = "4", default-features = false, features = ["std"] }
+thiserror = { workspace = true }
+clap = { workspace = true, features = ["std"] }
 
 sha2 = "0.10"
 
 # Optional: editor support
-tempfile = { version = "3", optional = true }
+tempfile = { workspace = true, optional = true }
 which = { version = "7", optional = true }
 shell-words = { version = "1", optional = true }
 
@@ -31,5 +31,5 @@ shell-words = { version = "1", optional = true }
 inquire = { version = "0.7", optional = true, features = ["editor"] }
 
 [dev-dependencies]
-tempfile = "3"
-trybuild = "1"
+tempfile = { workspace = true }
+trybuild = { workspace = true }

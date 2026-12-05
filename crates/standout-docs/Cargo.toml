@@ -7,8 +7,8 @@ description = "Compiles the book's Rust examples and checks the book's internal 
 license = "MIT"
 
 [dependencies]
-anyhow = "1"
-clap = { version = "4", features = ["derive"] }
-clapfig = "0.27"
-serde = { version = "1", features = ["derive"] }
+anyhow = { workspace = true }
+clap = { workspace = true, features = ["default", "derive"] }
+clapfig = { workspace = true, features = ["default"] }
+serde = { workspace = true, features = ["derive"] }
 standout = { path = "../standout" }
