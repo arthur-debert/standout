@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "repo=$(git rev-parse --show-toplevel) && bash \"$repo/scripts/session-start\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "repo=$(git rev-parse --show-toplevel) && bash \"$repo/scripts/session-start\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
+# Versions and publishes the workspace with the release dev shell's
+# cargo-release, the version the publisher was tested with (flake.nix).
 set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-cd "$repo"
-source scripts/agent-env
-source scripts/tool-versions.env
-if [[ "$(cargo release --version)" != "cargo-release $CARGO_RELEASE_VERSION" ]]; then
-  echo "Run scripts/install-release-tools before publishing." >&2
-  exit 1
-fi
 case "${1:-}" in
   patch|minor|major) ;;
   *) echo "Usage: scripts/release/publish patch|minor|major [cargo-release options]" >&2; exit 2 ;;
 esac
+# shellcheck source=scripts/nix-shell.sh
+source "$repo/scripts/nix-shell.sh"
+standout_enter_named_shell release "$repo" "${BASH_SOURCE[0]}" "$@"
+cd "$repo"
 exec cargo release --workspace "$@"

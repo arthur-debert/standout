@@ -23,55 +23,31 @@ jobs:
     name: Format, lint, and test
     runs-on: ${{ inputs.macos && 'macos-15' || 'ubuntu-24.04' }}
     env:
+      # Empty on pull requests from forks, which receive no secrets.
       DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
-      CARGO_INCREMENTAL: '0'
-      SCCACHE_BASEDIRS: ${{ github.workspace }}
-      SCCACHE_CLIENT_SIDE: '1'
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Cache quality tools
-        uses: actions/cache@v5
-        with:
-          path: .quality-tools
-          key: quality-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-quality-tools', 'scripts/install-sccache', 'scripts/tool-versions.env', 'scripts/quality-tools/package*.json', '.node-version') }}
-      - name: Install quality tools
-        run: |
-          scripts/install-quality-tools
-          source scripts/tool-versions.env
-          echo "SCCACHE_VERSION=$SCCACHE_VERSION" >> "$GITHUB_ENV"
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
-      - name: Cache Rust toolchain
-        uses: actions/cache@v5
-        with:
-          path: ~/.rustup/toolchains
-          key: rust-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Install repository Rust toolchain
-        run: rustup show
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: ${{ runner.os }}-${{ runner.arch }}
-          cache-bin: false
-
+      # Exports SCCACHE_GCS_KEY, which scripts/cache-env.sh hands to sccache.
       - name: Load secrets from Doppler
         if: env.DOPPLER_TOKEN != ''
-        uses: DopplerHQ/secrets-fetch-action@v2.0.0
+        uses: DopplerHQ/secrets-fetch-action@451892f16195f9ac360e1a5bcbf0b5fd0e957534 # v2.0.0
         with:
           doppler-token: ${{ env.DOPPLER_TOKEN }}
           inject-env-vars: true
-      - name: Set up shared compiler cache
-        uses: arthur-debert/release/.github/actions/setup-sccache@v3
-        with:
-          gcs-key: ${{ env.SCCACHE_GCS_KEY }}
-          key-prefix: ${{ github.repository }}/${{ runner.os }}/${{ runner.arch }}
-          version: v${{ env.SCCACHE_VERSION }}
-      - name: Run repository quality checks
+
+      # Without the GCS key, scripts/cache-env.sh uses a local cache directory;
+      # this one starts empty, so such a run compiles everything.
+      - name: Use a runner-local compiler cache
+        if: env.DOPPLER_TOKEN == ''
         run: |
-          scripts/with-sccache --keep-server scripts/quality
-          # rust-cache starts unawaited cleanup of both optional test directories.
-          mkdir -p target/tests/{target,trybuild}
+          mkdir -p "$RUNNER_TEMP/sccache"
+          echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
+
+      - name: Run repository quality checks
+        run: scripts/quality
+
+      - name: Verify that sccache writes and reads its storage
+        run: scripts/check-cache
