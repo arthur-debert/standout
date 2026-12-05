@@ -150,7 +150,7 @@ fn model(spec: &ProjectSpec) -> minijinja::Value {
     }
 }
 
-const CLAPFIG_VERSION: &str = "0.26";
+const CLAPFIG_VERSION: &str = "0.27";
 
 const FILE_MAP: &[(&str, &str)] = &[
     ("Cargo.toml", "workspace"),

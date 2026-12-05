@@ -37,7 +37,7 @@ unicode-width = "0.2"
 clap = { version = "4", features = ["derive", "help", "string"] }
 anyhow = "1"
 thiserror = "2"
-clapfig = { version = "0.26", git = "https://github.com/arthur-debert/clapfig", rev = "cc8c971d83dfde3a35602d86b80d878ae846a64a", default-features = false, features = ["clap", "derive"] }
+clapfig = { version = "0.27", default-features = false, features = ["clap", "derive"] }
 
 [features]
 default = ["yaml", "os-theme"]
