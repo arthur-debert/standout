@@ -227,7 +227,11 @@ scripts/quality
 
 `scripts/session-start` builds the dev shell and installs the pre-commit hook. Claude and Codex run it when a session or sub-agent starts; select the **standout** local environment for a new Codex Desktop worktree to run it during setup. Repository scripts that need the pinned tools re-run themselves inside the shell (`scripts/nix-shell.sh`). For interactive work, use `nix develop` or allow the `.envrc` with direnv.
 
-Cargo compiles through sccache (`.cargo/config.toml`). The dev shell chooses its storage in `scripts/cache-env.sh`: a `standout` subdirectory of the local cache disk named by `SCCACHE_DIR` (or the dev-device settings) when it exists, and otherwise the shared GCS bucket, with the key from `SCCACHE_GCS_KEY` or your Doppler login. `scripts/check-cache` compiles a probe twice and fails unless sccache wrote it and read it back.
+Cargo compiles through sccache. With a writable `SCCACHE_DIR`, builds use the
+workstation’s shared cache directory and daemon. The client honors the configured
+socket or port and defaults to port 4226. Without a local cache disk, the shell
+uses the repository’s GCS prefix and server port. `scripts/check-cache` compiles
+a probe twice to verify a write and a hit.
 
 Publishing requires authenticated Doppler and GitHub CLI access, Git push permission, and the crates.io token from Doppler's `github/prd` configuration. Preview a patch release before executing it:
 
