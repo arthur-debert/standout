@@ -52,15 +52,7 @@ if [[ -z ${SCCACHE_DIR:-} && -z ${CI:-} && -r $standout_device_env ]]; then
 	SCCACHE_CACHE_SIZE=${SCCACHE_CACHE_SIZE:-$(. "$standout_device_env" && printf '%s' "${SCCACHE_CACHE_SIZE:-}")}
 fi
 
-# Each backend gets its own server port: an sccache server keeps the storage it
-# started with, and other repositories run servers of their own.
 if [[ -n ${SCCACHE_DIR:-} && -d $SCCACHE_DIR && -w $SCCACHE_DIR ]]; then
-	# Two sccache servers sharing one local directory race over its contents,
-	# and other repositories and tools run servers on the shared disk.
-	# A shell started from another dev shell inherits the subdirectory.
-	SCCACHE_DIR=${SCCACHE_DIR%/}
-	[[ $SCCACHE_DIR == */standout ]] || SCCACHE_DIR="$SCCACHE_DIR/standout"
-	mkdir -p "$SCCACHE_DIR" || return 1
 	export SCCACHE_DIR
 	# sccache reads only a one-letter unit: 100GB would fall back to 10 GiB.
 	if [[ ${SCCACHE_CACHE_SIZE:-} =~ ^[0-9]+[kKmMgGtT][bB]$ ]]; then
@@ -71,21 +63,26 @@ if [[ -n ${SCCACHE_DIR:-} && -d $SCCACHE_DIR && -w $SCCACHE_DIR ]]; then
 	else
 		unset SCCACHE_CACHE_SIZE
 	fi
-	# sccache refuses to start when a GCS variable is set without a bucket.
+	# The first compiler request starts the workstation daemon at this endpoint.
+	# Drop an inherited cloud daemon port when switching to disk storage.
+	if [[ -n ${SCCACHE_GCS_BUCKET:-} && ${SCCACHE_SERVER_PORT:-} == "${PROJECT_GCS_SCCACHE_PORT:-4286}" ]]; then
+		unset SCCACHE_SERVER_PORT
+	fi
+	unset PROJECT_GCS_SCCACHE_PORT
 	unset "${!SCCACHE_GCS_@}"
-	export SCCACHE_SERVER_PORT=4287
-	# A running server keeps the storage it started with; stop one that
-	# reports other storage so the next compilation starts one with this.
-	if standout_server_listening && ! standout_server_uses "\"$SCCACHE_DIR\""; then
-		sccache --stop-server >/dev/null 2>&1 || true
+	if [[ -n ${SCCACHE_SERVER_UDS:-} ]]; then
+		unset SCCACHE_SERVER_PORT
+	else
+		export SCCACHE_SERVER_PORT=${SCCACHE_SERVER_PORT:-4226}
 	fi
 else
-	unset SCCACHE_DIR SCCACHE_CACHE_SIZE
+	unset SCCACHE_DIR SCCACHE_CACHE_SIZE SCCACHE_SERVER_UDS
 	export SCCACHE_GCS_BUCKET=code-reviews-gh-sccache
 	export SCCACHE_GCS_KEY_PREFIX=arthur-debert/standout
 	export SCCACHE_GCS_RW_MODE=READ_WRITE
 	export SCCACHE_GCS_KEY_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/standout/gcs/key.json"
 	export SCCACHE_SERVER_PORT=4286
+	export PROJECT_GCS_SCCACHE_PORT=$SCCACHE_SERVER_PORT
 	standout_gcs_key | standout_write_gcs_key || {
 		echo "cache-env: no GCS credential for sccache; set SCCACHE_GCS_KEY or sign in to Doppler" >&2
 		return 1
