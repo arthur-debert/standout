@@ -230,8 +230,9 @@ scripts/quality
 Cargo compiles through sccache. With a writable `SCCACHE_DIR`, builds use the
 workstation’s shared cache directory and daemon. The client honors the configured
 socket or port and defaults to port 4226. Without a local cache disk, the shell
-uses the repository’s GCS prefix and server port. `scripts/check-cache` compiles
-a probe twice to verify a write and a hit.
+uses the repository’s prefix in the shared Cloudflare R2 bucket and the
+repository’s server port. `scripts/check-cache` compiles a probe twice to verify
+a write and a hit.
 
 Publishing requires authenticated Doppler and GitHub CLI access, Git push permission, and the crates.io token from Doppler's `github/prd` configuration. Preview a patch release before executing it:
 
